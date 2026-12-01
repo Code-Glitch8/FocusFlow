@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/focusflow_icon_fg_1795256956031"
+        android:drawable="@drawable/focusflow_icon_symbol_1795318595182"
         android:gravity="center" />
 </layer-list>

@@ -147,6 +147,18 @@ object SeedData {
                 strictMode = true,
                 progressRange = ProgressRange.DAYS,
                 sortOrder = 4
+            ),
+            DashboardWidgetEntity(
+                title = "Smart Plan Studio",
+                type = WidgetType.SMART_PLAN,
+                action = WidgetAction.START_SESSION,
+                icon = WidgetIcon.EDIT,
+                accent = WidgetAccent.INDIGO,
+                size = WidgetSize.LARGE,
+                mode = FocusMode.TIMED,
+                durationMinutes = 30,
+                strictMode = true,
+                sortOrder = 5
             )
         )
     }

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -7,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,8 +42,10 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,9 +71,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.DashboardWidgetEntity
 import com.example.data.local.SubjectEntity
+import com.example.domain.StudyPlanParser
 import com.example.model.FocusMode
 import com.example.model.WidgetAccent
 import com.example.model.WidgetAction
@@ -91,7 +99,9 @@ fun WidgetsScreen(
     onDeleteWidget: (Long) -> Unit,
     onMoveWidget: (Long, Int) -> Unit,
     onResetDefaults: () -> Unit,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    onStartVoice: ((String) -> Unit) -> Unit,
+    onStopVoice: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     var editingWidget by remember { mutableStateOf<DashboardWidgetEntity?>(null) }
@@ -148,7 +158,7 @@ fun WidgetsScreen(
                     borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
                 ) {
                     Text(
-                        text = "Configure duration and preset tasks on any widget, then tap the pin icon to place it on your Android home screen. Tapping Start on the home screen launches that exact session & tasks immediately.",
+                        text = "Configure duration and preset tasks on any widget, or use AI voice dictation to create widgets instantly. Tap the pin icon to place any widget on your Android home screen.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -191,50 +201,60 @@ fun WidgetsScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(text = widget.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = widget.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (canStart) {
-                            IconButton(
-                                onClick = {
-                                    pinWidgetToHomeScreen(context, widget.id, onShowToast)
-                                },
-                                modifier = Modifier.testTag("widget_pin_${widget.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PushPin,
-                                    contentDescription = "Pin to home screen",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                        Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (canStart) {
+                                IconButton(
+                                    onClick = { pinWidgetToHomeScreen(context, widget.id, onShowToast) },
+                                    modifier = Modifier.testTag("widget_pin_${widget.id}").size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PushPin,
+                                        contentDescription = "Pin",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
-                        }
-                        IconButton(
-                            onClick = { onMoveWidget(widget.id, -1) },
-                            enabled = index > 0
-                        ) {
-                            Icon(Icons.Filled.ArrowUpward, contentDescription = "Move up")
-                        }
-                        IconButton(
-                            onClick = { onMoveWidget(widget.id, 1) },
-                            enabled = index < state.widgets.lastIndex
-                        ) {
-                            Icon(Icons.Filled.ArrowDownward, contentDescription = "Move down")
-                        }
-                        IconButton(
-                            onClick = { editingWidget = widget },
-                            modifier = Modifier.testTag("widget_edit_${widget.id}")
-                        ) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Edit widget")
-                        }
-                        IconButton(
-                            onClick = { onDeleteWidget(widget.id) },
-                            modifier = Modifier.testTag("widget_delete_${widget.id}")
-                        ) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete widget")
+                            IconButton(
+                                onClick = { onMoveWidget(widget.id, -1) },
+                                enabled = index > 0,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Filled.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { onMoveWidget(widget.id, 1) },
+                                enabled = index < state.widgets.lastIndex,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Filled.ArrowDownward, contentDescription = "Down", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { editingWidget = widget },
+                                modifier = Modifier.testTag("widget_edit_${widget.id}").size(36.dp)
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { onDeleteWidget(widget.id) },
+                                modifier = Modifier.testTag("widget_delete_${widget.id}").size(36.dp)
+                            ) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -252,6 +272,9 @@ fun WidgetsScreen(
             initial = current,
             initialTasks = existingTasks,
             subjects = state.subjects,
+            state = state,
+            onStartVoice = onStartVoice,
+            onStopVoice = onStopVoice,
             onDismiss = { editingWidget = null },
             onSave = { updated, tasks ->
                 onSaveWidgetWithTasks(updated, tasks)
@@ -307,6 +330,9 @@ private fun WidgetEditorDialog(
     initial: DashboardWidgetEntity,
     initialTasks: List<WidgetPresetTask>,
     subjects: List<SubjectEntity>,
+    state: FocusFlowUiState,
+    onStartVoice: ((String) -> Unit) -> Unit,
+    onStopVoice: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (DashboardWidgetEntity, List<WidgetPresetTask>) -> Unit
 ) {
@@ -325,6 +351,28 @@ private fun WidgetEditorDialog(
     }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskMins by remember { mutableStateOf("15") }
+    var dictationPreview by remember { mutableStateOf<String?>(null) }
+
+    val micLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onStartVoice { transcript ->
+                dictationPreview = transcript
+                val parsed = StudyPlanParser.parseLocal(transcript, emptyList(), subjects, emptyList())
+                if (parsed.isNotEmpty()) {
+                    title = parsed.first().title
+                    durationText = parsed.first().estimatedMinutes.toString()
+                    presetTasks.clear()
+                    presetTasks.addAll(parsed.map { WidgetPresetTask(it.title, it.estimatedMinutes) })
+                } else {
+                    title = transcript.take(30)
+                    val est = StudyPlanParser.estimateMinutes(transcript)
+                    durationText = est.toString()
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -336,6 +384,92 @@ private fun WidgetEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Voice Dictation Wedge Option for New/Edit Widget
+                OutlinedButton(
+                    onClick = {
+                        if (state.voiceListening) {
+                            onStopVoice()
+                        } else {
+                            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("widget_mic_dictate")
+                ) {
+                    Icon(
+                        imageVector = if (state.voiceListening) Icons.Filled.Stop else Icons.Filled.Mic,
+                        contentDescription = null,
+                        tint = if (state.voiceListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (state.voiceListening) "Listening... tap to stop" else "Dictate widget with voice (mic)")
+                }
+
+                if (state.voiceListening && state.voicePartial.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                    ) {
+                        Text(
+                            text = state.voicePartial,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                        )
+                    }
+                }
+
+                if (!dictationPreview.isNullOrBlank() || state.voicePartial.isNotBlank()) {
+                    val previewText = dictationPreview ?: state.voicePartial
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "AI Dictation Wedge Preview",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "\"$previewText\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Configured: $title · ${durationText} min",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Button(
+                                onClick = {
+                                    val action = WidgetAction.START_SESSION
+                                    val mins = durationText.toIntOrNull()?.coerceIn(5, 360) ?: 30
+                                    onSave(
+                                        initial.copy(
+                                            title = title.trim().ifEmpty { "Focus" },
+                                            type = type,
+                                            action = action,
+                                            icon = icon,
+                                            accent = accent,
+                                            size = size,
+                                            mode = mode,
+                                            durationMinutes = mins,
+                                            strictMode = strictMode
+                                        ),
+                                        presetTasks
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                            ) {
+                                Text("Confirm & Create Widget")
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },

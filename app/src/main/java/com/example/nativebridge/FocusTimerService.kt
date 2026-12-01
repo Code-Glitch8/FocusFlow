@@ -164,7 +164,7 @@ class FocusTimerService : Service() {
                 val perms = ShieldStateBridge.checkPermissions(ctx)
                 if (!perms.accessibilityEnabled && perms.usageStatsGranted && !ShieldStateBridge.appInForeground.value) {
                     val fgPkg = UsageStatsHelper.queryRecentForegroundPackage(ctx)
-                    if (fgPkg != null && fgPkg != ctx.packageName && fgPkg !in BlockPolicy.ESSENTIAL_PACKAGES) {
+                    if (fgPkg != null && !BlockPolicy.isEssentialOrLauncher(ctx, fgPkg)) {
                         val blockedEntry = blockedApps.find { it.packageName == fgPkg }
                         val allowedEntry = allowedApps.find { it.packageName == fgPkg }
                         val appLabel = blockedEntry?.label ?: allowedEntry?.label
@@ -176,7 +176,8 @@ class FocusTimerService : Service() {
                             onBreak = snap.isOnBreak,
                             settings = settings,
                             blockedApps = blockedApps,
-                            allowedApps = allowedApps
+                            allowedApps = allowedApps,
+                            isSystemOrHome = false
                         )
                         if (decision.shouldBlock && (fgPkg != lastUsageAlertPkg || nowMs - lastUsageAlertMs >= 2500L)) {
                             lastUsageAlertPkg = fgPkg

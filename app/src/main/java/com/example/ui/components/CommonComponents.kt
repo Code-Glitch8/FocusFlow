@@ -88,25 +88,23 @@ import com.example.model.WidgetIcon
 import com.example.ui.theme.MonoMetricSmall
 import kotlin.math.max
 
+import androidx.compose.ui.res.painterResource
+import com.example.R
+
 @Composable
 fun FocusFlowBrandMark(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp
 ) {
-    Box(
+    Image(
+        painter = painterResource(id = R.drawable.focusflow_icon_symbol_1795318595182),
+        contentDescription = "FocusFlow logo",
+        contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Filled.LocalFireDepartment,
-            contentDescription = "FocusFlow logo",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(size * 0.58f)
-        )
-    }
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+    )
 }
 
 @Composable

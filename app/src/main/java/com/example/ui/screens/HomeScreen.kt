@@ -78,6 +78,7 @@ import com.example.model.WidgetSize
 import com.example.model.WidgetType
 import com.example.nativebridge.ShieldStateBridge
 import com.example.ui.FocusFlowUiState
+import com.example.ui.components.FocusFlowBrandMark
 import com.example.ui.components.FocusFlowCard
 import com.example.ui.components.MiniBarChart
 import com.example.ui.components.SectionHeader
@@ -85,6 +86,7 @@ import com.example.ui.components.widgetIconToVector
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.toColor
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.max
@@ -123,6 +125,8 @@ fun HomeScreen(
     val context = LocalContext.current
     var inlinePlanInput by remember { mutableStateOf("") }
     var durationAdjustment by remember { mutableIntStateOf(0) }
+    var autoStartSeconds by remember { mutableIntStateOf(-1) }
+    var autoStartPaused by remember { mutableStateOf(false) }
 
     LaunchedEffect(inlinePlanInput) {
         durationAdjustment = 0
@@ -158,13 +162,53 @@ fun HomeScreen(
     }
     val finalMinutes = (baseEstimatedMinutes + durationAdjustment).coerceIn(10, 240)
 
+    LaunchedEffect(inlinePlanInput, hasExplicitDuration) {
+        if (inlinePlanInput.isNotBlank()) {
+            if (hasExplicitDuration) {
+                autoStartSeconds = 3
+                autoStartPaused = false
+            } else {
+                autoStartSeconds = -1
+                autoStartPaused = true
+            }
+        } else {
+            autoStartSeconds = -1
+            autoStartPaused = false
+        }
+    }
+
+    LaunchedEffect(autoStartSeconds, autoStartPaused) {
+        if (autoStartSeconds > 0 && !autoStartPaused) {
+            delay(1000L)
+            autoStartSeconds -= 1
+        } else if (autoStartSeconds == 0 && !autoStartPaused && inlinePlanInput.isNotBlank()) {
+            onStopVoice()
+            val sessionLabel = subjectPlans.joinToString(" + ") { it.subjectName }
+                .ifBlank { parsedTasks.firstOrNull()?.title ?: "Quick study focus" }
+            onStartVoiceCircleSession(
+                sessionLabel,
+                finalMinutes,
+                inlinePlanInput,
+                subjectPlans,
+                parsedTasks
+            )
+            inlinePlanInput = ""
+            durationAdjustment = 0
+            autoStartSeconds = -1
+        }
+    }
+
+    val onVoiceTranscript = { transcript: String ->
+        inlinePlanInput = if (inlinePlanInput.isBlank()) transcript else "$inlinePlanInput\n$transcript"
+        autoStartSeconds = 3
+        autoStartPaused = false
+    }
+
     val triggerInlineVoice = {
         if (state.voiceListening) {
             onStopVoice()
         } else {
-            onStartVoice { transcript ->
-                inlinePlanInput = if (inlinePlanInput.isBlank()) transcript else "$inlinePlanInput\n$transcript"
-            }
+            onStartVoice(onVoiceTranscript)
         }
     }
 
@@ -173,9 +217,7 @@ fun HomeScreen(
     ) { granted ->
         onPermissionsRefreshed()
         if (granted && !state.voiceListening) {
-            onStartVoice { transcript ->
-                inlinePlanInput = if (inlinePlanInput.isBlank()) transcript else "$inlinePlanInput\n$transcript"
-            }
+            onStartVoice(onVoiceTranscript)
         }
     }
 
@@ -202,10 +244,14 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Home",
-                        style = MaterialTheme.typography.headlineLarge
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FocusFlowBrandMark(size = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Home",
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+                    }
                     TextButton(
                         onClick = onEditDashboard,
                         modifier = Modifier.testTag("home_edit_dashboard_button")
@@ -347,10 +393,10 @@ fun HomeScreen(
                                 )
                             }
                             Surface(
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(16.dp),
                                 color = if (time.isOnBreak) MaterialTheme.colorScheme.secondary
                                 else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(68.dp)
+                                modifier = Modifier.size(width = 74.dp, height = 64.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
@@ -487,7 +533,10 @@ fun HomeScreen(
 
                     OutlinedTextField(
                         value = inlinePlanInput,
-                        onValueChange = { inlinePlanInput = it },
+                        onValueChange = {
+                            inlinePlanInput = it
+                            autoStartPaused = true
+                        },
                         placeholder = { Text("e.g. I am studying maths doing quadratic equations") },
                         minLines = 2,
                         maxLines = 4,
@@ -536,6 +585,103 @@ fun HomeScreen(
                     }
 
                     if (inlinePlanInput.isNotBlank()) {
+                        if (hasExplicitDuration) {
+                            if (autoStartSeconds > 0 && !autoStartPaused) {
+                                Spacer(Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Auto-starting session in ${autoStartSeconds}s...",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Text(
+                                                text = "Timer automatically set to $finalMinutes min. Tap Pause to adjust.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = { autoStartPaused = true },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.height(36.dp)
+                                            ) {
+                                                Text("Pause", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Button(
+                                                onClick = { autoStartSeconds = 0 },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                modifier = Modifier.height(36.dp)
+                                            ) {
+                                                Text("Start now", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // If no timer was specified, explicitly ask what time to set
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "No timer specified — what time do you want to set?",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = "Select duration or use quick buttons below to start your session with tasks.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(15, 25, 30, 45, 60).forEach { mins ->
+                                            OutlinedButton(
+                                                onClick = {
+                                                    durationAdjustment = mins - baseEstimatedMinutes
+                                                    autoStartPaused = true
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(34.dp).weight(1f)
+                                            ) {
+                                                Text("${mins}m", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Spacer(Modifier.height(10.dp))
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -551,7 +697,7 @@ fun HomeScreen(
                                     if (sp.chaptersSummary.isNotBlank()) "${sp.subjectName} (${sp.chaptersSummary})"
                                     else sp.subjectName
                                 }.ifBlank { "General focus" }
-                                val timeSourceLabel = if (hasExplicitDuration) "${finalMinutes}m" else "~${finalMinutes}m auto-estimated"
+                                val timeSourceLabel = if (hasExplicitDuration) "${finalMinutes}m selected" else "~${finalMinutes}m auto-calculated"
                                 Text(
                                     text = "$subjLabel · $timeSourceLabel",
                                     style = MaterialTheme.typography.labelLarge,
@@ -573,14 +719,20 @@ fun HomeScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     OutlinedButton(
-                                        onClick = { durationAdjustment -= 5 },
+                                        onClick = {
+                                            durationAdjustment -= 5
+                                            autoStartPaused = true
+                                        },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier.height(34.dp)
                                     ) {
                                         Text("-5m", style = MaterialTheme.typography.labelMedium)
                                     }
                                     OutlinedButton(
-                                        onClick = { durationAdjustment += 5 },
+                                        onClick = {
+                                            durationAdjustment += 5
+                                            autoStartPaused = true
+                                        },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier.height(34.dp)
                                     ) {
@@ -989,6 +1141,7 @@ private fun SmallWidgetCard(
                 }
                 WidgetType.PROGRESS -> widget.progressRange.label
                 WidgetType.QUOTE -> "Daily motivation"
+                WidgetType.SMART_PLAN -> "Smart Plan · ${widget.durationMinutes ?: 30} min"
             }
         )
         if (presetTaskCount > 0) {

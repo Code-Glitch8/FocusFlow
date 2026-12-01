@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -29,9 +31,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Displays a full-screen Focus Shield overlay immediately over any blocked app
- * using WindowManager TYPE_APPLICATION_OVERLAY when Display Over Other Apps is granted,
- * and falls back/reinforces with ShieldBlockActivity.
+ * Displays a full-screen Focus Shield overlay over blocked apps, or a dedicated
+ * YouTube Shorts redirect banner over Shorts that mutes audio and routes directly
+ * back to the YouTube Home feed without closing the YouTube app.
  */
 object ShieldOverlayManager {
 
@@ -39,6 +41,7 @@ object ShieldOverlayManager {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var overlayView: View? = null
+    private var shortsOverlayView: View? = null
     private var timerTextView: TextView? = null
     private var tickRunnable: Runnable? = null
 
@@ -52,8 +55,7 @@ object ShieldOverlayManager {
             }
         }
 
-        // Launch dedicated ShieldBlockActivity so the Focus Shield screen is shown
-        // even if overlay permission was not granted yet.
+        // Launch dedicated ShieldBlockActivity as fallback
         val shieldIntent = Intent(appContext, ShieldBlockActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -69,6 +71,29 @@ object ShieldOverlayManager {
         runCatching { appContext.startActivity(shieldIntent) }
     }
 
+    /**
+     * Specialized overlay specifically for YouTube Shorts:
+     * Does NOT close YouTube. Displays a dedicated prompt with a YouTube Home button
+     * that navigates to YouTube's Home feed rather than closing the whole app.
+     */
+    fun showYoutubeShortsShield(context: Context, onGoToHome: () -> Unit) {
+        val appContext = context.applicationContext
+        mainHandler.post {
+            attachShortsOverlay(appContext, onGoToHome)
+        }
+    }
+
+    fun dismissShortsOverlay(context: Context) {
+        val appContext = context.applicationContext
+        mainHandler.post {
+            val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            shortsOverlayView?.let { v ->
+                runCatching { wm?.removeViewImmediate(v) }
+            }
+            shortsOverlayView = null
+        }
+    }
+
     fun dismissOverlay(context: Context) {
         val appContext = context.applicationContext
         mainHandler.post {
@@ -79,6 +104,165 @@ object ShieldOverlayManager {
             }
             overlayView = null
             timerTextView = null
+
+            shortsOverlayView?.let { sv ->
+                runCatching { wm?.removeViewImmediate(sv) }
+            }
+            shortsOverlayView = null
+        }
+    }
+
+    private fun attachShortsOverlay(context: Context, onGoToHome: () -> Unit) {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        if (!Settings.canDrawOverlays(context)) return
+
+        if (shortsOverlayView != null) return
+
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#D90E1116"))
+            setPadding(dp(20), dp(24), dp(20), dp(24))
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(24), dp(22), dp(20))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#151A21"))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#FF5252"))
+            }
+        }
+
+        val badge = TextView(context).apply {
+            text = "YOUTUBE SHORTS BLOCKED"
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.parseColor("#FF5252"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2A1215"))
+                cornerRadius = dp(999).toFloat()
+            }
+        }
+        card.addView(badge)
+
+        val title = TextView(context).apply {
+            text = "Shorts is muted & blocked"
+            textSize = 20f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.parseColor("#F1F4F8"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(6))
+        }
+        card.addView(title)
+
+        val subtitle = TextView(context).apply {
+            text = "Shorts is blocked during focus. Tap below to return to the YouTube Home screen without closing the app."
+            textSize = 13f
+            setTextColor(Color.parseColor("#9AA4B2"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(18))
+        }
+        card.addView(subtitle)
+
+        val homeBtn = Button(context).apply {
+            text = "Go to YouTube Home"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#0E1116"))
+            setTypeface(Typeface.DEFAULT_BOLD)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FF5252"))
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            ).apply { bottomMargin = dp(10) }
+            setOnClickListener {
+                dismissShortsOverlay(context)
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                runCatching { am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                onGoToHome()
+            }
+        }
+        card.addView(homeBtn)
+
+        val closeYtBtn = Button(context).apply {
+            text = "Close YouTube"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#F1F4F8"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1E2530"))
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply { bottomMargin = dp(6) }
+            setOnClickListener {
+                dismissShortsOverlay(context)
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                runCatching { am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(homeIntent) }
+            }
+        }
+        card.addView(closeYtBtn)
+
+        val allowShortsBtn = Button(context).apply {
+            text = "Allow Shorts for this session"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#7FD6C2"))
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener {
+                ioScope.launch {
+                    val repo = FocusFlowRepository(
+                        FocusFlowDatabase.getInstance(context).dao(),
+                        SettingsDataStore(context)
+                    )
+                    repo.updateSettings { it.copy(blockYoutubeShorts = com.example.model.ShortsMode.OFF) }
+                }
+                dismissShortsOverlay(context)
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                runCatching { am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+            }
+        }
+        card.addView(allowShortsBtn)
+
+        root.addView(
+            card,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val typeFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            typeFlag,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+
+        runCatching {
+            wm.addView(root, params)
+            shortsOverlayView = root
         }
     }
 

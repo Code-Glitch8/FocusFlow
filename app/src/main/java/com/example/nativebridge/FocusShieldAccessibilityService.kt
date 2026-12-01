@@ -1,6 +1,10 @@
 package com.example.nativebridge
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.net.Uri
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.domain.BlockPolicy
@@ -12,12 +16,28 @@ import com.example.model.YouTubeScreenKind
 class FocusShieldAccessibilityService : AccessibilityService() {
 
     private var lastTriggerMs: Long = 0L
+    private var wasMutedForShorts: Boolean = false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         val snapshot = ShieldStateBridge.policy.value
 
-        if (pkg == packageName || pkg in BlockPolicy.ESSENTIAL_PACKAGES) return
+        // Never evaluate or block home screen launchers, virtual keyboards, or system essentials
+        if (BlockPolicy.isEssentialOrLauncher(this, pkg)) {
+            if (wasMutedForShorts && pkg != BlockPolicy.YOUTUBE_PACKAGE) {
+                unmuteMediaAudio()
+                ShieldOverlayManager.dismissShortsOverlay(this)
+                wasMutedForShorts = false
+            }
+            return
+        }
+
+        // If moved away from YouTube while shorts was muted, restore audio and dismiss overlay
+        if (pkg != BlockPolicy.YOUTUBE_PACKAGE && wasMutedForShorts) {
+            unmuteMediaAudio()
+            ShieldOverlayManager.dismissShortsOverlay(this)
+            wasMutedForShorts = false
+        }
 
         // Evaluate YouTube Shorts & Home feed rules
         if (pkg == BlockPolicy.YOUTUBE_PACKAGE) {
@@ -32,14 +52,31 @@ class FocusShieldAccessibilityService : AccessibilityService() {
                 )
 
                 if (detection.kind == YouTubeScreenKind.SHORTS_PLAYER && shortsBlocked) {
-                    redirectFromBlockedTarget(
-                        pkg = pkg,
-                        label = "YouTube Shorts",
-                        reason = detection.reason,
-                        isShorts = true,
-                        isYoutubeApp = true
-                    )
+                    muteMediaAudio()
+                    wasMutedForShorts = true
+                    // Keep YouTube open! Mute audio and show YouTube Home redirect overlay
+                    ShieldOverlayManager.showYoutubeShortsShield(this) {
+                        unmuteMediaAudio()
+                        wasMutedForShorts = false
+                        // Redirect to YouTube's home screen
+                        val clickedHome = rootInActiveWindow?.let { tryClickHomeTab(it) } ?: false
+                        if (!clickedHome) {
+                            val ytHomeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")).apply {
+                                setPackage(BlockPolicy.YOUTUBE_PACKAGE)
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                )
+                            }
+                            runCatching { startActivity(ytHomeIntent) }
+                        }
+                    }
                     return
+                } else if (detection.kind != YouTubeScreenKind.SHORTS_PLAYER && wasMutedForShorts) {
+                    unmuteMediaAudio()
+                    ShieldOverlayManager.dismissShortsOverlay(this)
+                    wasMutedForShorts = false
                 }
 
                 if (detection.kind == YouTubeScreenKind.HOME_FEED &&
@@ -65,7 +102,8 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             onBreak = snapshot.onBreak,
             settings = snapshot.settings,
             blockedApps = snapshot.blockedApps,
-            allowedApps = snapshot.allowedApps
+            allowedApps = snapshot.allowedApps,
+            isSystemOrHome = false
         )
 
         if (decision.shouldBlock) {
@@ -79,7 +117,34 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        if (wasMutedForShorts) {
+            unmuteMediaAudio()
+            wasMutedForShorts = false
+        }
+    }
+
+    override fun onDestroy() {
+        if (wasMutedForShorts) {
+            unmuteMediaAudio()
+            wasMutedForShorts = false
+        }
+        super.onDestroy()
+    }
+
+    private fun muteMediaAudio() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        runCatching {
+            audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        }
+    }
+
+    private fun unmuteMediaAudio() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        runCatching {
+            audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        }
+    }
 
     private fun redirectFromBlockedTarget(
         pkg: String,
@@ -102,6 +167,24 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         )
         performGlobalAction(GLOBAL_ACTION_HOME)
         ShieldOverlayManager.showShield(this, alert)
+    }
+
+    private fun tryClickHomeTab(root: AccessibilityNodeInfo): Boolean {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 120) {
+            val node = queue.removeFirst()
+            visited++
+            val label = (node.contentDescription ?: node.text)?.toString()?.trim()?.lowercase().orEmpty()
+            if (label == "home" && node.isClickable) {
+                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.addLast(it) }
+            }
+        }
+        return false
     }
 
     private fun tryClickSubscriptionsTab(root: AccessibilityNodeInfo): Boolean {

@@ -82,6 +82,11 @@ object StudyPlanParser {
         val lower = text.lowercase()
         return lower.contains("half an hour") ||
             lower.contains("half hour") ||
+            lower.contains("thirty min") ||
+            lower.contains("twenty min") ||
+            lower.contains("forty five min") ||
+            lower.contains("one hour") ||
+            lower.contains("an hour") ||
             HOURS_REGEX.containsMatchIn(lower) ||
             MINS_REGEX.containsMatchIn(lower)
     }
@@ -89,13 +94,17 @@ object StudyPlanParser {
     fun estimateMinutes(text: String): Int {
         val lower = text.lowercase()
         var minutes = when {
-            lower.contains("half an hour") || lower.contains("half hour") -> 30
+            lower.contains("half an hour") || lower.contains("half hour") || lower.contains("thirty min") || lower.contains("30 min") || lower.contains("30m") -> 30
+            lower.contains("twenty min") || lower.contains("20 min") -> 20
+            lower.contains("fifteen min") || lower.contains("15 min") -> 15
+            lower.contains("forty five min") || lower.contains("45 min") -> 45
+            lower.contains("one hour") || lower.contains("an hour") -> 60
             HOURS_REGEX.containsMatchIn(lower) -> {
                 val hrs = HOURS_REGEX.find(lower)?.groupValues?.get(1)?.toDoubleOrNull() ?: 1.0
                 (hrs * 60.0).roundToInt()
             }
             MINS_REGEX.containsMatchIn(lower) -> {
-                MINS_REGEX.find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 25
+                MINS_REGEX.find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 30
             }
             QUESTIONS_REGEX.containsMatchIn(lower) -> {
                 val count = QUESTIONS_REGEX.find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 10
@@ -107,9 +116,9 @@ object StudyPlanParser {
             }
             listOf("mock test", "exam", "full paper", "test paper", "sample paper").any { lower.contains(it) } -> 60
             listOf("revise", "revising", "revision", "review", "read", "notes", "summary", "flashcards").any { lower.contains(it) } -> 20
-            listOf("equation", "calculus", "derivation", "numerical", "coding", "project", "problem set").any { lower.contains(it) } -> 30
-            listOf("solve", "solving", "practice", "practicing", "homework", "assignment", "worksheet", "doing").any { lower.contains(it) } -> 25
-            else -> 25
+            listOf("math", "maths", "mathematics", "equation", "quadratic", "algebra", "calculus", "derivation", "physics", "numerical", "coding", "project", "problem set").any { lower.contains(it) } -> 30
+            listOf("solve", "solving", "practice", "practicing", "homework", "assignment", "worksheet", "doing").any { lower.contains(it) } -> 30
+            else -> 30
         }
         minutes = minutes.coerceIn(10, 240)
         return ((minutes + 2) / 5) * 5

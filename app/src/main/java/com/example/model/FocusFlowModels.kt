@@ -33,7 +33,8 @@ enum class WidgetType(val label: String) {
     OPEN_ENDED("Open focus"),
     SUBJECT("Subject"),
     PROGRESS("Study progress"),
-    QUOTE("Study quote")
+    QUOTE("Study quote"),
+    SMART_PLAN("Smart Plan")
 }
 
 enum class WidgetAction(val label: String) {

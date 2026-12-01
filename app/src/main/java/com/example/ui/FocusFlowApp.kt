@@ -310,7 +310,9 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                 onDeleteWidget = viewModel::deleteWidget,
                                 onMoveWidget = viewModel::moveWidget,
                                 onResetDefaults = viewModel::resetWidgets,
-                                onShowToast = viewModel::showToast
+                                onShowToast = viewModel::showToast,
+                                onStartVoice = viewModel::startVoiceCapture,
+                                onStopVoice = viewModel::stopVoiceCapture
                             )
 
                             FocusRoute.Subjects -> SubjectsScreen(

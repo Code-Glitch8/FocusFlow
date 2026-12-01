@@ -24,12 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class FocusFlowLogicTest {
 
     @Test
@@ -87,17 +82,37 @@ class FocusFlowLogicTest {
         assertFalse(BlockPolicy.evaluateApp("com.android.chrome", "Chrome", true, false, settings, blocked, allowed).shouldBlock)
         assertFalse(BlockPolicy.evaluateApp("com.android.dialer", "Dialer", true, false, settings, blocked, allowed).shouldBlock)
         assertTrue(BlockPolicy.shouldBlockYoutubeShorts(ShortsMode.ALWAYS, sessionActive = false, onBreak = false))
+
+        // Strict mode must NEVER block home screen launchers or system essentials (prevents infinite lock loop)
+        assertFalse(BlockPolicy.evaluateApp("com.google.android.apps.nexuslauncher", "Pixel Launcher", true, false, settings, blocked, allowed).shouldBlock)
+        assertFalse(BlockPolicy.evaluateApp("com.android.launcher3", "Launcher3", true, false, settings, blocked, allowed).shouldBlock)
+        assertFalse(BlockPolicy.evaluateApp("com.sec.android.app.launcher", "One UI Home", true, false, settings, blocked, allowed).shouldBlock)
+        assertFalse(BlockPolicy.evaluateApp("com.android.systemui", "System UI", true, false, settings, blocked, allowed).shouldBlock)
+        assertFalse(BlockPolicy.evaluateApp("android", "Android System", true, false, settings, blocked, allowed).shouldBlock)
+        assertFalse(BlockPolicy.evaluateApp("com.google.android.inputmethod.latin", "Gboard", true, false, settings, blocked, allowed).shouldBlock)
     }
 
     @Test
     fun youtubeClassifier_identifiesShortsHomeAndVideo() {
-        val shorts = YouTubeUiClassifier.classify(YouTubeUiClassifier.parseUiNodeJson(YouTubeUiClassifier.SAMPLE_SHORTS_JSON))
+        val shortsNode = com.example.model.UiNode(
+            viewId = "com.google.android.youtube:id/reel_recycler",
+            children = listOf(com.example.model.UiNode(contentDescription = "Shorts", selected = true))
+        )
+        val shorts = YouTubeUiClassifier.classify(shortsNode)
         assertEquals(YouTubeScreenKind.SHORTS_PLAYER, shorts.kind)
 
-        val home = YouTubeUiClassifier.classify(YouTubeUiClassifier.parseUiNodeJson(YouTubeUiClassifier.SAMPLE_HOME_JSON))
+        val homeNode = com.example.model.UiNode(
+            viewId = "com.google.android.youtube:id/pane_fragment_container",
+            children = listOf(com.example.model.UiNode(contentDescription = "Home", selected = true))
+        )
+        val home = YouTubeUiClassifier.classify(homeNode)
         assertEquals(YouTubeScreenKind.HOME_FEED, home.kind)
 
-        val video = YouTubeUiClassifier.classify(YouTubeUiClassifier.parseUiNodeJson(YouTubeUiClassifier.SAMPLE_VIDEO_JSON))
+        val videoNode = com.example.model.UiNode(
+            viewId = "com.google.android.youtube:id/watch_player",
+            children = listOf(com.example.model.UiNode(contentDescription = "Video player"))
+        )
+        val video = YouTubeUiClassifier.classify(videoNode)
         assertEquals(YouTubeScreenKind.REGULAR_YOUTUBE, video.kind)
     }
 
@@ -132,6 +147,13 @@ class FocusFlowLogicTest {
         assertEquals(1L, implicitTasks[0].subjectId)
         assertEquals(1L, implicitTasks[0].chapterId)
         assertEquals(30, implicitTasks[0].estimatedMinutes)
+
+        assertTrue(StudyPlanParser.hasExplicitDuration("I am studying for 30 minutes"))
+        assertTrue(StudyPlanParser.hasExplicitDuration("I am studying for thirty minutes"))
+        assertTrue(StudyPlanParser.hasExplicitDuration("study half an hour"))
+        assertEquals(30, StudyPlanParser.estimateMinutes("I am studying for thirty minutes"))
+        assertEquals(30, StudyPlanParser.estimateMinutes("I am studying for 30 minutes"))
+        assertEquals(30, StudyPlanParser.estimateMinutes("I am studying maths doing this is"))
 
         assertTrue(AiGrounding.numbersMatchFacts("You focused for 40 minutes and finished 2 tasks.", "Focus time: 40 minutes, Tasks completed: 2 of 2"))
         assertFalse(AiGrounding.numbersMatchFacts("You focused for 95 minutes today.", "Focus time: 40 minutes"))

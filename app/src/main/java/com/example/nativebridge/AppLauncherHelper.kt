@@ -30,6 +30,13 @@ object AppLauncherHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        } else {
+            val homeUri = Uri.parse("https://www.youtube.com")
+            val intent = Intent(Intent.ACTION_VIEW, homeUri).apply {
+                setPackage(BlockPolicy.YOUTUBE_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
         }
         return launchPackage(context, BlockPolicy.YOUTUBE_PACKAGE)
     }
