@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cal_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <!-- Header bar: Prev, Month Year, Today, Planner, Next -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/cal_widget_prev_btn"
+            android:layout_width="30dp"
+            android:layout_height="28dp"
+            android:background="@drawable/widget_badge_bg"
+            android:gravity="center"
+            android:text="&lt;"
+            android:textColor="#F1F4F8"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_widget_month_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="December 2026"
+            android:textColor="#F1F4F8"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_widget_today_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_badge_bg"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="Today"
+            android:textColor="#6EA8FF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_open_planner_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="Plan"
+            android:textColor="#0E1116"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_widget_next_btn"
+            android:layout_width="30dp"
+            android:layout_height="28dp"
+            android:background="@drawable/widget_badge_bg"
+            android:gravity="center"
+            android:text="&gt;"
+            android:textColor="#F1F4F8"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Day of Week Headers -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="18dp"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Su"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Mo"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Tu"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="We"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Th"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Fr"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Sa"
+            android:textColor="#9AA4B2"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Full-weight Calendar Grid (100% height when full 4x4, 50% height when split with selected day plans) -->
+    <LinearLayout
+        android:id="@+id/cal_grid_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/cal_row_0"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cal_row_1"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cal_row_2"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_16" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_17" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_18" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cal_row_3"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_23" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_24" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_25" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cal_row_4"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_30" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_31" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_32" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cal_row_5"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_37" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_38" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_39" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+            <TextView android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="1dp" android:gravity="center" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:textColor="#F1F4F8" android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Half-height Day Plans Panel (visible ONLY when user selects a date; clicking same date hides & restores full 4x4 calendar) -->
+    <LinearLayout
+        android:id="@+id/cal_details_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="#2A3444" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/cal_selected_date_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Thu, Dec 3"
+                android:textColor="#6EA8FF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/cal_selected_status_badge"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="end"
+                android:maxLines="1"
+                android:text="School + PW"
+                android:textColor="#9AA4B2"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/cal_selected_events_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="7"
+            android:text="• School Time (7:00 AM–3:00 PM)\n• PW Live Class (4:00 PM–8:30 PM)"
+            android:textColor="#D4DCE8"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -19,13 +19,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Wifi
@@ -56,7 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ai.FreeLlmApiDefaults
+import com.example.ai.OpenAiCompatHelper
 import com.example.model.AiProviderProfile
 import com.example.model.AiProviderType
 import com.example.model.AppSettings
@@ -224,10 +230,14 @@ fun AiProvidersScreen(
     onSelectProvider: (String?) -> Unit,
     onUpsertProvider: (AiProviderProfile, Boolean) -> Unit,
     onDeleteProvider: (String) -> Unit,
-    onTestProvider: (AiProviderProfile?) -> Unit
+    onTestProvider: (AiProviderProfile?) -> Unit,
+    onFetchModels: suspend (AiProviderProfile) -> Result<List<String>> = { Result.success(emptyList()) }
 ) {
     BackHandler(onBack = onBack)
-    var showAddDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var showDialog by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<AiProviderProfile?>(null) }
+    var presetTypeForNew by remember { mutableStateOf(AiProviderType.FREE_LLM_API) }
 
     Scaffold(
         topBar = {
@@ -240,7 +250,11 @@ fun AiProvidersScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { showAddDialog = true },
+                        onClick = {
+                            editingProvider = null
+                            presetTypeForNew = AiProviderType.FREE_LLM_API
+                            showDialog = true
+                        },
                         modifier = Modifier.testTag("providers_add_button")
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = "Add custom AI provider")
@@ -294,6 +308,37 @@ fun AiProvidersScreen(
                 }
             }
 
+            // Quick FreeLLMAPI compatibility banner
+            item {
+                val hasFreeLlm = state.providers.any { it.type == AiProviderType.FREE_LLM_API }
+                FocusFlowCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                ) {
+                    Text("FreeLLMAPI Unified Gateway", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Connect your FreeLLMAPI router (/v1/chat/completions & /v1/models) using a freellmapi-... key with auto failover routing (auto, auto:fast, auto:smart, auto:reliable).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val existingFreeLlm = state.providers.firstOrNull { it.type == AiProviderType.FREE_LLM_API }
+                            editingProvider = existingFreeLlm
+                            presetTypeForNew = AiProviderType.FREE_LLM_API
+                            showDialog = true
+                        },
+                        modifier = Modifier.testTag("providers_quick_freellmapi")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (hasFreeLlm) "Configure FreeLLMAPI" else "Add FreeLLMAPI")
+                    }
+                }
+            }
+
             state.providerTestStatus?.let { status ->
                 item {
                     Surface(
@@ -324,11 +369,33 @@ fun AiProvidersScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
+                                val resolvedModel = OpenAiCompatHelper.resolveModel(p)
+                                val resolvedUrl = OpenAiCompatHelper.resolveBaseUrl(p)
                                 Text(
-                                    "${p.type.label} · ${p.model.ifBlank { "default model" }}",
+                                    "${p.type.label} · $resolvedModel",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (resolvedUrl.isNotBlank()) {
+                                    Text(
+                                        resolvedUrl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    editingProvider = p
+                                    showDialog = true
+                                },
+                                modifier = Modifier.testTag("provider_edit_${p.id}")
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Edit provider")
                             }
                             IconButton(onClick = { onDeleteProvider(p.id) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Remove provider")
@@ -352,28 +419,211 @@ fun AiProvidersScreen(
         }
     }
 
-    if (showAddDialog) {
-        var name by remember { mutableStateOf("My Custom AI") }
-        var type by remember { mutableStateOf(AiProviderType.OPENAI) }
-        var baseUrl by remember { mutableStateOf("") }
-        var model by remember { mutableStateOf("") }
-        var apiKey by remember { mutableStateOf("") }
+    if (showDialog) {
+        val initial = editingProvider
+        var type by remember(initial, presetTypeForNew) {
+            mutableStateOf(initial?.type ?: presetTypeForNew)
+        }
+        var name by remember(initial, presetTypeForNew) {
+            mutableStateOf(
+                initial?.name ?: if (presetTypeForNew == AiProviderType.FREE_LLM_API) "FreeLLMAPI" else "My Custom AI"
+            )
+        }
+        var baseUrl by remember(initial, presetTypeForNew) {
+            mutableStateOf(
+                initial?.baseUrl ?: if (presetTypeForNew == AiProviderType.FREE_LLM_API) {
+                    FreeLlmApiDefaults.DEFAULT_BASE_URL
+                } else ""
+            )
+        }
+        var model by remember(initial, presetTypeForNew) {
+            mutableStateOf(
+                initial?.model ?: if (presetTypeForNew == AiProviderType.FREE_LLM_API) {
+                    FreeLlmApiDefaults.DEFAULT_MODEL
+                } else ""
+            )
+        }
+        var apiKey by remember(initial) { mutableStateOf(initial?.apiKey ?: "") }
+        var fetchedModels by remember(initial) { mutableStateOf<List<String>>(emptyList()) }
+        var fetchingModels by remember { mutableStateOf(false) }
+        var fetchStatus by remember { mutableStateOf<String?>(null) }
+
+        val needsKey = OpenAiCompatHelper.requiresApiKey(type)
+        val canSave = (!needsKey || apiKey.isNotBlank()) &&
+            (type != AiProviderType.OPENAI_COMPATIBLE || baseUrl.isNotBlank())
+
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("Add custom AI provider") },
+            onDismissRequest = { showDialog = false },
+            title = { Text(if (initial == null) "Add custom AI provider" else "Edit AI provider") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Profile name") }, singleLine = true)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Profile name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         AiProviderType.entries.filter { it != AiProviderType.FIREBASE_AI }.forEach { t ->
-                            FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.label) })
+                            FilterChip(
+                                selected = type == t,
+                                onClick = {
+                                    type = t
+                                    if (initial == null) {
+                                        if (t == AiProviderType.FREE_LLM_API) {
+                                            if (name == "My Custom AI") name = "FreeLLMAPI"
+                                            if (baseUrl.isBlank()) baseUrl = FreeLlmApiDefaults.DEFAULT_BASE_URL
+                                            if (model.isBlank()) model = FreeLlmApiDefaults.DEFAULT_MODEL
+                                        } else {
+                                            if (name == "FreeLLMAPI") name = t.label
+                                            if (baseUrl == FreeLlmApiDefaults.DEFAULT_BASE_URL) baseUrl = ""
+                                            if (model == FreeLlmApiDefaults.DEFAULT_MODEL) model = ""
+                                        }
+                                    }
+                                },
+                                label = { Text(t.label, maxLines = 1, softWrap = false) }
+                            )
                         }
                     }
-                    OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model ID (optional)") }, singleLine = true)
-                    if (type == AiProviderType.OPENAI_COMPATIBLE) {
-                        OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Base URL") }, singleLine = true)
+
+                    if (type == AiProviderType.FREE_LLM_API || type == AiProviderType.OPENAI_COMPATIBLE) {
+                        OutlinedTextField(
+                            value = baseUrl,
+                            onValueChange = { baseUrl = it },
+                            label = {
+                                Text(
+                                    if (type == AiProviderType.FREE_LLM_API) "FreeLLMAPI Base URL"
+                                    else "Base URL"
+                                )
+                            },
+                            placeholder = { Text(FreeLlmApiDefaults.DEFAULT_BASE_URL) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("provider_base_url_input")
+                        )
+                        if (type == AiProviderType.FREE_LLM_API) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = baseUrl.trim() == FreeLlmApiDefaults.DEFAULT_BASE_URL,
+                                    onClick = { baseUrl = FreeLlmApiDefaults.DEFAULT_BASE_URL },
+                                    label = { Text("Emulator 10.0.2.2:3001", maxLines = 1, softWrap = false) }
+                                )
+                                FilterChip(
+                                    selected = baseUrl.trim() == FreeLlmApiDefaults.LOCALHOST_BASE_URL,
+                                    onClick = { baseUrl = FreeLlmApiDefaults.LOCALHOST_BASE_URL },
+                                    label = { Text("localhost:3001", maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
                     }
-                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API Key") }, singleLine = true)
+
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = {
+                            Text(
+                                if (type == AiProviderType.FREE_LLM_API) "Model / routing mode (default: auto)"
+                                else "Model ID (optional)"
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("provider_model_input")
+                    )
+
+                    if (type == AiProviderType.FREE_LLM_API) {
+                        val chipModels = (FreeLlmApiDefaults.ROUTING_MODELS + fetchedModels).distinct().take(10)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            chipModels.forEach { m ->
+                                FilterChip(
+                                    selected = model.trim() == m,
+                                    onClick = { model = m },
+                                    label = { Text(m, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                    } else if (fetchedModels.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            fetchedModels.take(8).forEach { m ->
+                                FilterChip(
+                                    selected = model.trim() == m,
+                                    onClick = { model = m },
+                                    label = { Text(m, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = {
+                            Text(
+                                when {
+                                    type == AiProviderType.FREE_LLM_API -> "FreeLLMAPI Token (freellmapi-...)"
+                                    !needsKey -> "API Key (optional)"
+                                    else -> "API Key"
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("provider_api_key_input")
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            val probe = AiProviderProfile(
+                                id = initial?.id ?: "probe",
+                                name = name.trim().ifEmpty { type.label },
+                                type = type,
+                                baseUrl = baseUrl.trim(),
+                                model = model.trim(),
+                                apiKey = apiKey.trim()
+                            )
+                            fetchingModels = true
+                            fetchStatus = null
+                            scope.launch {
+                                val res = onFetchModels(probe)
+                                fetchingModels = false
+                                res.onSuccess { list ->
+                                    fetchedModels = list
+                                    fetchStatus = "Loaded ${list.size} model(s) from /models."
+                                }.onFailure { err ->
+                                    fetchStatus = err.localizedMessage ?: "Failed to fetch models."
+                                }
+                            }
+                        },
+                        enabled = !fetchingModels && (!needsKey || apiKey.isNotBlank()),
+                        modifier = Modifier.fillMaxWidth().testTag("provider_fetch_models")
+                    ) {
+                        if (fetchingModels) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (fetchingModels) "Fetching models..." else "Fetch /v1/models")
+                    }
+
+                    fetchStatus?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -381,7 +631,7 @@ fun AiProvidersScreen(
                     onClick = {
                         onUpsertProvider(
                             AiProviderProfile(
-                                id = UUID.randomUUID().toString(),
+                                id = initial?.id ?: UUID.randomUUID().toString(),
                                 name = name.trim().ifEmpty { type.label },
                                 type = type,
                                 baseUrl = baseUrl.trim(),
@@ -390,13 +640,14 @@ fun AiProvidersScreen(
                             ),
                             true
                         )
-                        showAddDialog = false
+                        showDialog = false
                     },
-                    enabled = apiKey.isNotBlank()
-                ) { Text("Save") }
+                    enabled = canSave,
+                    modifier = Modifier.testTag("provider_save_button")
+                ) { Text("Save & Activate") }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showDialog = false }) { Text("Cancel") }
             }
         )
     }

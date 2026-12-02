@@ -34,13 +34,15 @@ enum class WidgetType(val label: String) {
     SUBJECT("Subject"),
     PROGRESS("Study progress"),
     QUOTE("Study quote"),
-    SMART_PLAN("Smart Plan")
+    SMART_PLAN("Smart Plan"),
+    CALENDAR("Full Calendar")
 }
 
 enum class WidgetAction(val label: String) {
     START_SESSION("Start session"),
     OPEN_STATISTICS("Open statistics"),
-    OPEN_AI_SETUP("Voice / AI setup")
+    OPEN_AI_SETUP("Voice / AI setup"),
+    OPEN_CALENDAR("Open calendar")
 }
 
 enum class WidgetSize(val label: String) {
@@ -79,7 +81,8 @@ enum class WidgetIcon(val key: String, val label: String) {
     PSYCHOLOGY("psychology", "Mind"),
     CODE("code", "Code"),
     LANGUAGE("language", "Language"),
-    TROPHY("trophy", "Progress")
+    TROPHY("trophy", "Progress"),
+    CALENDAR("calendar", "Calendar")
 }
 
 enum class ShortsMode(val label: String) {
@@ -100,6 +103,7 @@ enum class AiProviderType(val label: String) {
     OPENAI("OpenAI"),
     GEMINI("Gemini (Custom Key)"),
     OPENROUTER("OpenRouter"),
+    FREE_LLM_API("FreeLLMAPI"),
     OPENAI_COMPATIBLE("OpenAI-Compatible")
 }
 

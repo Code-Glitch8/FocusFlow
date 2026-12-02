@@ -105,6 +105,7 @@ class FocusFlowWidgetProvider : AppWidgetProvider() {
                         val mgr = AppWidgetManager.getInstance(appContext)
                         val ids = mgr.getAppWidgetIds(ComponentName(appContext, FocusFlowWidgetProvider::class.java))
                         updateWidgetsInternal(appContext, mgr, ids)
+                        MicFocusWidgetProvider.refreshAllWidgets(appContext)
                     } finally {
                         pendingResult.finish()
                     }
@@ -292,7 +293,9 @@ class FocusFlowWidgetProvider : AppWidgetProvider() {
 
                     val boundId = settings.androidWidgetBindings[appWidgetId]
                     val target = widgets.find { it.id == boundId }
-                        ?: widgets.firstOrNull { it.type != WidgetType.PROGRESS && it.type != WidgetType.QUOTE }
+                        ?: widgets.firstOrNull {
+                            it.type != WidgetType.PROGRESS && it.type != WidgetType.QUOTE && it.type != WidgetType.CALENDAR
+                        }
                     val presetTasks = target?.id?.let { id -> settings.widgetPresetTasks[id] }.orEmpty()
 
                     views.setTextViewText(R.id.widget_status_badge, "FOCUSFLOW")

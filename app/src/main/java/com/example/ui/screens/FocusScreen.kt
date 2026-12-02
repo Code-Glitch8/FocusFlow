@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SessionTaskEntity
 import com.example.domain.SessionClock
@@ -103,20 +104,22 @@ fun FocusScreen(
                         Button(
                             onClick = { onQuickStartWidget("Focus 25", FocusMode.TIMED, 25) },
                             modifier = Modifier.weight(1f).height(48.dp).testTag("focus_quick_25"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Focus 25")
+                            Text("Focus 25", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { onQuickStartWidget("Open focus", FocusMode.OPEN_ENDED, 25) },
                             modifier = Modifier.weight(1f).height(48.dp).testTag("focus_quick_open"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Open focus")
+                            Text("Open focus", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -127,18 +130,20 @@ fun FocusScreen(
                         OutlinedButton(
                             onClick = { onOpenCustomSession(false) },
                             modifier = Modifier.weight(1f).height(48.dp).testTag("focus_custom_button"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
-                            Text("Custom session...")
+                            Text("Custom session", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { onOpenCustomSession(true) },
                             modifier = Modifier.weight(1f).height(48.dp).testTag("focus_voice_button"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Voice start")
+                            Text("Voice start", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -218,7 +223,7 @@ fun FocusScreen(
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Edit duration")
+                        Text("Edit duration", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -325,17 +330,29 @@ fun FocusScreen(
                             onClick = { onStartBreak(false) },
                             enabled = shortAvail > 0,
                             modifier = Modifier.weight(1f).testTag("focus_start_short_break"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
                         ) {
-                            Text("Short break (${state.breakConfig.shortBreakMinutes}m)")
+                            Text(
+                                text = "Short break (${state.breakConfig.shortBreakMinutes}m)",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = { onStartBreak(true) },
                             enabled = longAvail > 0,
                             modifier = Modifier.weight(1f).testTag("focus_start_long_break"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
                         ) {
-                            Text("Long break (${state.breakConfig.longBreakMinutes}m)")
+                            Text(
+                                text = "Long break (${state.breakConfig.longBreakMinutes}m)",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -347,17 +364,21 @@ fun FocusScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SectionHeader("Tasks · $doneCount/${sessionTasks.size} done")
+                SectionHeader(
+                    text = "Tasks · $doneCount/${sessionTasks.size} done",
+                    modifier = Modifier.weight(1f)
+                )
                 OutlinedButton(
                     onClick = { showAddTaskDialog = true },
                     modifier = Modifier.testTag("focus_add_task_button"),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Add task")
+                    Text("Add task", maxLines = 1, softWrap = false)
                 }
             }
         }

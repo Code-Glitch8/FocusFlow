@@ -180,6 +180,50 @@ data class CustomCatalogAppEntity(
     val category: AppCategory = AppCategory.CUSTOM
 )
 
+@Entity(tableName = "study_goals")
+data class StudyGoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val subjectId: Long? = null,
+    val totalTarget: Int = 100,
+    val completedTarget: Int = 0,
+    val unit: String = "questions",
+    val startDate: Long = System.currentTimeMillis(),
+    val endDate: Long = System.currentTimeMillis() + 7 * 86400000L,
+    val dailyTarget: Int = 15,
+    val estimatedTotalMinutes: Int = 120,
+    val status: String = "ACTIVE"
+)
+
+@Entity(tableName = "calendar_events")
+data class CalendarEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val description: String = "",
+    val subjectId: Long? = null,
+    val eventType: String = "STUDY", // STUDY, PW_CLASS, REVISION, BREAK, OTHER
+    val startDateTime: Long,
+    val endDateTime: Long,
+    val durationMinutes: Int = 30,
+    val isRecurring: Boolean = false,
+    val recurrenceRule: String = "",
+    val sourceGoalId: Long? = null,
+    val linkedTaskId: Long? = null,
+    val status: String = "PENDING", // PENDING, COMPLETED, RESCHEDULED, CANCELLED
+    val priority: Int = 1
+)
+
+@Entity(tableName = "recurring_classes")
+data class RecurringClassEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String = "PW Live Class",
+    val subjectId: Long? = null,
+    val daysOfWeek: String = "1,2,3,4,5,6", // 1=Mon .. 6=Sat, 7=Sun
+    val startTimeMinutes: Int = 16 * 60, // 4:00 PM
+    val endTimeMinutes: Int = 20 * 60 + 30, // 8:30 PM
+    val enabled: Boolean = true
+)
+
 class FocusFlowConverters {
     @TypeConverter fun fromFocusMode(value: FocusMode): String = value.name
     @TypeConverter fun toFocusMode(value: String): FocusMode = runCatching { FocusMode.valueOf(value) }.getOrDefault(FocusMode.TIMED)

@@ -23,9 +23,12 @@ import androidx.room.TypeConverters
         BreakConfigEntity::class,
         SessionSummaryEntity::class,
         DashboardWidgetEntity::class,
-        CustomCatalogAppEntity::class
+        CustomCatalogAppEntity::class,
+        StudyGoalEntity::class,
+        CalendarEventEntity::class,
+        RecurringClassEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(FocusFlowConverters::class)

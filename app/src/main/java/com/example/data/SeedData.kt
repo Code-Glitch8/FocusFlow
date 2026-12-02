@@ -16,7 +16,7 @@ import com.example.model.WidgetSize
 import com.example.model.WidgetType
 
 object SeedData {
-    const val CURRENT_SEED_VERSION = 1
+    const val CURRENT_SEED_VERSION = 3
 
     val BUILT_IN_SUBJECTS = listOf(
         "Mathematics",
@@ -159,6 +159,18 @@ object SeedData {
                 durationMinutes = 30,
                 strictMode = true,
                 sortOrder = 5
+            ),
+            DashboardWidgetEntity(
+                title = "Study Calendar",
+                type = WidgetType.CALENDAR,
+                action = WidgetAction.OPEN_CALENDAR,
+                icon = WidgetIcon.CALENDAR,
+                accent = WidgetAccent.GREEN,
+                size = WidgetSize.LARGE,
+                mode = FocusMode.TIMED,
+                durationMinutes = 30,
+                strictMode = true,
+                sortOrder = 6
             )
         )
     }

@@ -1,18 +1,24 @@
 package com.example
 
+import com.example.ai.FreeLlmApiDefaults
+import com.example.ai.OpenAiCompatHelper
 import com.example.data.SeedData
 import com.example.data.local.AllowedAppEntity
 import com.example.data.local.BlockedAppEntity
 import com.example.data.local.BreakConfigEntity
 import com.example.data.local.ChapterEntity
 import com.example.data.local.FocusSessionEntity
+import com.example.data.local.StudyGoalEntity
 import com.example.data.local.SubjectEntity
 import com.example.domain.AiGrounding
 import com.example.domain.BlockPolicy
 import com.example.domain.EarnedBreakCalculator
 import com.example.domain.SessionClock
+import com.example.domain.StudyCalendarEngine
 import com.example.domain.StudyPlanParser
 import com.example.domain.YouTubeUiClassifier
+import com.example.model.AiProviderProfile
+import com.example.model.AiProviderType
 import com.example.model.AppCategory
 import com.example.model.AppSettings
 import com.example.model.FocusMode
@@ -157,5 +163,133 @@ class FocusFlowLogicTest {
 
         assertTrue(AiGrounding.numbersMatchFacts("You focused for 40 minutes and finished 2 tasks.", "Focus time: 40 minutes, Tasks completed: 2 of 2"))
         assertFalse(AiGrounding.numbersMatchFacts("You focused for 95 minutes today.", "Focus time: 40 minutes"))
+    }
+
+    @Test
+    fun studyCalendarEngine_protectsTuesdayAndRespectsIndianHolidaysAndOffDays() {
+        val tz = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        val startCal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 21, 0, 0, 0) // Monday Dec 21 .. Sunday Dec 27 (includes Tue Dec 22 & Fri Dec 25 Christmas)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val startMs = startCal.timeInMillis
+        val endMs = startMs + 7 * 86400000L
+
+        val goal = StudyGoalEntity(
+            id = 10L,
+            title = "Physics PYQs",
+            totalTarget = 140,
+            unit = "PYQs",
+            dailyTarget = 20,
+            startDate = startMs,
+            endDate = endMs,
+            estimatedTotalMinutes = 7 * 60
+        )
+
+        val studyEvents = StudyCalendarEngine.distributeGoal(goal, emptyList(), emptyList())
+        assertEquals(7, studyEvents.size)
+
+        // Check Tuesday Dec 22, 2026: normal weekday -> BOTH School (7am-3pm) and PW (4pm-8:30pm) protected
+        val tuesdayMs = startMs + 1 * 86400000L
+        val tuesdayInfo = StudyCalendarEngine.inspectDay(tuesdayMs)
+        assertTrue(tuesdayInfo.hasSchoolProtection)
+        assertTrue(tuesdayInfo.hasPwProtection)
+        assertFalse(tuesdayInfo.isFreeHoliday)
+
+        // Check Friday Dec 25, 2026 (Christmas Day): National Holiday -> NO school & NO PW protection
+        val christmasMs = startMs + 4 * 86400000L
+        val christmasInfo = StudyCalendarEngine.inspectDay(christmasMs)
+        assertEquals("Christmas Day", christmasInfo.indianHolidayName)
+        assertFalse(christmasInfo.hasSchoolProtection)
+        assertFalse(christmasInfo.hasPwProtection)
+
+        // Check Gandhi Jayanti Oct 2, 2026 (Friday): National Holiday -> NO school & NO PW protection
+        val oct2Cal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.OCTOBER, 2, 0, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val oct2Info = StudyCalendarEngine.inspectDay(oct2Cal.timeInMillis)
+        assertEquals("Gandhi Jayanti", oct2Info.indianHolidayName)
+        assertFalse(oct2Info.hasSchoolProtection)
+        assertFalse(oct2Info.hasPwProtection)
+
+        // Check Monday Dec 21, 2026: BOTH School (7am-3pm) and PW (4pm-8:30pm) protected
+        val monInfo = StudyCalendarEngine.inspectDay(startMs)
+        assertTrue(monInfo.hasSchoolProtection)
+        assertTrue(monInfo.hasPwProtection)
+
+        // Check Saturday Dec 26, 2026: NO School, PW only (4pm-8:30pm)
+        val satInfo = StudyCalendarEngine.inspectDay(startMs + 5 * 86400000L)
+        assertFalse(satInfo.hasSchoolProtection)
+        assertTrue(satInfo.hasPwProtection)
+
+        // Study events NEVER overlap School (7a-3p + 1h buffers 6a-4p) or PW (4p-8:30p + 1h pre 3-4p + 45m rest until 9:15 PM)
+        studyEvents.forEach { ev ->
+            val info = StudyCalendarEngine.inspectDay(ev.startDateTime)
+            val evCal = java.util.Calendar.getInstance(tz).apply { timeInMillis = ev.startDateTime }
+            val startMin = evCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + evCal.get(java.util.Calendar.MINUTE)
+            val endMin = startMin + ev.durationMinutes
+            if (info.hasSchoolProtection) {
+                val bufStart = StudyCalendarEngine.SCHOOL_START_DEFAULT_MINUTES - StudyCalendarEngine.SCHOOL_PRE_BUFFER_MINUTES
+                val bufEnd = StudyCalendarEngine.SCHOOL_END_DEFAULT_MINUTES + StudyCalendarEngine.SCHOOL_POST_BUFFER_MINUTES
+                val overlapsSchoolBuffer = startMin < bufEnd && endMin > bufStart
+                assertFalse("Study event overlaps School + 1h buffer ($startMin..$endMin)", overlapsSchoolBuffer)
+            }
+            if (info.hasPwProtection) {
+                val bufStart = StudyCalendarEngine.PW_CLASS_START_DEFAULT_MINUTES - StudyCalendarEngine.PW_PRE_BUFFER_MINUTES
+                val bufEnd = StudyCalendarEngine.PW_CLASS_END_DEFAULT_MINUTES + StudyCalendarEngine.PW_POST_REST_BUFFER_MINUTES
+                val overlapsPwBuffer = startMin < bufEnd && endMin > bufStart
+                assertFalse("Study event overlaps PW + 1h pre / 45m post rest buffer ($startMin..$endMin)", overlapsPwBuffer)
+            }
+        }
+
+        // User-declared holiday/off-day strips School & PW protection automatically
+        val dec21Cal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 2, 0, 0, 0) // Wed Dec 2, 2026
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val wedMs = dec21Cal.timeInMillis
+        val parsedOff = StudyCalendarEngine.parseScheduleIntent("Friday is off and Thursday is a holiday", wedMs)
+        assertTrue(parsedOff.offDateKeys.contains("2026-12-03")) // Thursday Dec 3
+        assertTrue(parsedOff.offDateKeys.contains("2026-12-04")) // Friday Dec 4
+        assertTrue(parsedOff.isOffDayOnlyCommand)
+
+        val offDayInfo = StudyCalendarEngine.inspectDay(
+            dateMs = wedMs + 2 * 86400000L, // Friday Dec 4
+            declaredOffDateKeys = parsedOff.offDateKeys
+        )
+        assertTrue(offDayInfo.isUserOffDay)
+        assertFalse(offDayInfo.hasSchoolProtection)
+        assertFalse(offDayInfo.hasPwProtection)
+
+        // Specific target date "on the 3rd I have to do PYQs" resolves to Dec 3, 2026
+        val pyqIntent = StudyCalendarEngine.parseScheduleIntent("On the 3rd I have to do 25 Physics PYQs", wedMs)
+        assertEquals("2026-12-03", StudyCalendarEngine.dateKey(pyqIntent.specificStartDateMs!!))
+        assertFalse(pyqIntent.isOffDayOnlyCommand)
+
+        // Reschedule shifts by 1 day and marks RESCHEDULED
+        val rescheduled = StudyCalendarEngine.rescheduleEvent(studyEvents.first(), daysOffset = 1)
+        assertEquals("RESCHEDULED", rescheduled.status)
+        assertEquals(studyEvents.first().startDateTime + 86400000L, rescheduled.startDateTime)
+    }
+
+    @Test
+    fun openAiCompatHelper_supportsFreeLlmApiDefaultsAndNormalization() {
+        val blankProfile = AiProviderProfile(
+            id = "f1",
+            name = "FreeLLMAPI",
+            type = AiProviderType.FREE_LLM_API
+        )
+        assertEquals(FreeLlmApiDefaults.DEFAULT_BASE_URL, OpenAiCompatHelper.resolveBaseUrl(blankProfile))
+        assertEquals("auto", OpenAiCompatHelper.resolveModel(blankProfile))
+        assertFalse(OpenAiCompatHelper.requiresApiKey(AiProviderType.FREE_LLM_API))
+        assertTrue(OpenAiCompatHelper.requiresApiKey(AiProviderType.OPENAI))
+
+        val hostOnlyProfile = blankProfile.copy(baseUrl = "http://localhost:3001/", model = "auto:fast")
+        assertEquals("http://localhost:3001/v1", OpenAiCompatHelper.resolveBaseUrl(hostOnlyProfile))
+        assertEquals("auto:fast", OpenAiCompatHelper.resolveModel(hostOnlyProfile))
+
+        val fullEndpointProfile = blankProfile.copy(baseUrl = "https://gateway.example.com/v1/chat/completions/")
+        assertEquals("https://gateway.example.com/v1", OpenAiCompatHelper.resolveBaseUrl(fullEndpointProfile))
     }
 }

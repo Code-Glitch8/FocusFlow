@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ChapterEntity
 import com.example.data.local.StudyTaskEntity
@@ -93,34 +94,47 @@ fun TasksScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Tasks", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    text = "Tasks",
+                    style = MaterialTheme.typography.headlineLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = onManageSubjects,
                         modifier = Modifier.testTag("tasks_subjects_button"),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Subjects")
+                        Text("Subjects", maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = { showCreateDialog = true },
                         modifier = Modifier.testTag("tasks_add_button"),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("New task")
+                        Text("New task", maxLines = 1, softWrap = false)
                     }
                 }
             }
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 TaskFilter.entries.forEach { f ->
                     FilterChip(
                         selected = filter == f,
@@ -131,7 +145,7 @@ fun TasksScreen(
                                 TaskFilter.PENDING -> state.studyTasks.count { it.status == TaskStatus.PENDING }
                                 TaskFilter.DONE -> state.studyTasks.count { it.status == TaskStatus.DONE }
                             }
-                            Text("${f.label} ($count)")
+                            Text("${f.label} ($count)", maxLines = 1, softWrap = false)
                         },
                         modifier = Modifier.testTag("tasks_filter_${f.name.lowercase()}")
                     )

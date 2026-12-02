@@ -1,10 +1,11 @@
 package com.example.ui
 
-enum class TopTab(val label: String) {
+enum class TopTab(val label: String, val shortLabel: String = label) {
     HOME("Home"),
+    CALENDAR("Calendar"),
     TASKS("Tasks"),
     FOCUS("Focus"),
-    STATISTICS("Statistics"),
+    STATISTICS("Statistics", "Stats"),
     SETTINGS("Settings")
 }
 

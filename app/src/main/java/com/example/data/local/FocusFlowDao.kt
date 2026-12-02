@@ -278,6 +278,60 @@ interface FocusFlowDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomCatalogApps(apps: List<CustomCatalogAppEntity>)
 
+    // Study Goals
+    @Query("SELECT * FROM study_goals ORDER BY endDate ASC")
+    fun observeStudyGoals(): Flow<List<StudyGoalEntity>>
+
+    @Query("SELECT * FROM study_goals ORDER BY endDate ASC")
+    suspend fun getStudyGoalsOnce(): List<StudyGoalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStudyGoal(goal: StudyGoalEntity): Long
+
+    @Update
+    suspend fun updateStudyGoal(goal: StudyGoalEntity)
+
+    @Query("DELETE FROM study_goals WHERE id = :id")
+    suspend fun deleteStudyGoal(id: Long)
+
+    // Calendar Events
+    @Query("SELECT * FROM calendar_events ORDER BY startDateTime ASC")
+    fun observeCalendarEvents(): Flow<List<CalendarEventEntity>>
+
+    @Query("SELECT * FROM calendar_events ORDER BY startDateTime ASC")
+    suspend fun getCalendarEventsOnce(): List<CalendarEventEntity>
+
+    @Query("SELECT * FROM calendar_events WHERE startDateTime >= :startMs AND startDateTime <= :endMs ORDER BY startDateTime ASC")
+    fun observeCalendarEventsForRange(startMs: Long, endMs: Long): Flow<List<CalendarEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCalendarEvent(event: CalendarEventEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCalendarEvents(events: List<CalendarEventEntity>)
+
+    @Update
+    suspend fun updateCalendarEvent(event: CalendarEventEntity)
+
+    @Query("DELETE FROM calendar_events WHERE id = :id")
+    suspend fun deleteCalendarEvent(id: Long)
+
+    // Recurring Classes
+    @Query("SELECT * FROM recurring_classes ORDER BY id ASC")
+    fun observeRecurringClasses(): Flow<List<RecurringClassEntity>>
+
+    @Query("SELECT * FROM recurring_classes ORDER BY id ASC")
+    suspend fun getRecurringClassesOnce(): List<RecurringClassEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringClass(recurringClass: RecurringClassEntity): Long
+
+    @Update
+    suspend fun updateRecurringClass(recurringClass: RecurringClassEntity)
+
+    @Query("DELETE FROM recurring_classes WHERE id = :id")
+    suspend fun deleteRecurringClass(id: Long)
+
     // Clear all tables for backup restore / factory reset
     @Query("DELETE FROM subjects") suspend fun clearSubjects()
     @Query("DELETE FROM chapters") suspend fun clearChapters()
@@ -295,4 +349,7 @@ interface FocusFlowDao {
     @Query("DELETE FROM session_summaries") suspend fun clearSummaries()
     @Query("DELETE FROM dashboard_widgets") suspend fun clearWidgets()
     @Query("DELETE FROM custom_catalog_apps") suspend fun clearCustomCatalogApps()
+    @Query("DELETE FROM study_goals") suspend fun clearStudyGoals()
+    @Query("DELETE FROM calendar_events") suspend fun clearCalendarEvents()
+    @Query("DELETE FROM recurring_classes") suspend fun clearRecurringClasses()
 }

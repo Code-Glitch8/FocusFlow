@@ -9,7 +9,9 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.ai.configureAppCheck
 import com.example.nativebridge.FloatingOverlayManager
 import com.example.nativebridge.FocusFlowWidgetProvider
+import com.example.nativebridge.MicFocusWidgetProvider
 import com.example.nativebridge.ShieldStateBridge
+import com.example.nativebridge.StudyCalendarWidgetProvider
 import com.example.ui.FocusFlowApp
 import com.example.ui.FocusFlowViewModel
 import com.example.ui.TopTab
@@ -53,16 +55,23 @@ class MainActivity : ComponentActivity() {
         ShieldStateBridge.setAppInForeground(false)
         FloatingOverlayManager.sync(this)
         FocusFlowWidgetProvider.refreshAllWidgets(this)
+        MicFocusWidgetProvider.refreshAllWidgets(this)
+        StudyCalendarWidgetProvider.refreshAllWidgets(this)
     }
 
     private fun handleNavigationIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_FOCUS, false) == true && ::appViewModel.isInitialized) {
+        if (!::appViewModel.isInitialized) return
+        if (intent?.getBooleanExtra(EXTRA_OPEN_FOCUS, false) == true) {
             appViewModel.selectTopTab(TopTab.FOCUS)
             intent.removeExtra(EXTRA_OPEN_FOCUS)
+        } else if (intent?.getBooleanExtra(EXTRA_OPEN_CALENDAR, false) == true) {
+            appViewModel.selectTopTab(TopTab.CALENDAR)
+            intent.removeExtra(EXTRA_OPEN_CALENDAR)
         }
     }
 
     companion object {
         const val EXTRA_OPEN_FOCUS = "extra_open_focus"
+        const val EXTRA_OPEN_CALENDAR = "extra_open_calendar"
     }
 }

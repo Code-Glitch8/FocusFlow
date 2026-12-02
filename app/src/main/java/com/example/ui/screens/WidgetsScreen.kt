@@ -85,6 +85,8 @@ import com.example.model.WidgetPresetTask
 import com.example.model.WidgetSize
 import com.example.model.WidgetType
 import com.example.nativebridge.FocusFlowWidgetProvider
+import com.example.nativebridge.MicFocusWidgetProvider
+import com.example.nativebridge.StudyCalendarWidgetProvider
 import com.example.ui.FocusFlowUiState
 import com.example.ui.components.FocusFlowCard
 import com.example.ui.components.widgetIconToVector
@@ -158,17 +160,58 @@ fun WidgetsScreen(
                     borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
                 ) {
                     Text(
-                        text = "Configure duration and preset tasks on any widget, or use AI voice dictation to create widgets instantly. Tap the pin icon to place any widget on your Android home screen.",
+                        text = "Pin standalone Android home screen widgets (Calendar, Mic Voice Start with circular progress, or Quick Timers) directly to your device home screen.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                pinHomeWidgetProvider(
+                                    context = context,
+                                    providerClass = StudyCalendarWidgetProvider::class.java,
+                                    widgetId = 9001L,
+                                    label = "Full Calendar",
+                                    onFeedback = onShowToast
+                                )
+                            },
+                            modifier = Modifier.weight(1f).testTag("pin_home_calendar_widget"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Pin Calendar", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = {
+                                pinHomeWidgetProvider(
+                                    context = context,
+                                    providerClass = MicFocusWidgetProvider::class.java,
+                                    widgetId = 9002L,
+                                    label = "Mic Voice Start",
+                                    onFeedback = onShowToast
+                                )
+                            },
+                            modifier = Modifier.weight(1f).testTag("pin_home_mic_widget"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Pin Mic Start", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
 
             itemsIndexed(state.widgets, key = { _, w -> w.id }) { index, widget ->
                 val accentColor = widget.accent.toColor()
                 val presetTasks = state.settings.widgetPresetTasks[widget.id].orEmpty()
-                val canStart = widget.type != WidgetType.PROGRESS && widget.type != WidgetType.QUOTE
+                val canStart = widget.type != WidgetType.PROGRESS && widget.type != WidgetType.QUOTE && widget.type != WidgetType.CALENDAR
+                val canPin = widget.type != WidgetType.PROGRESS && widget.type != WidgetType.QUOTE
                 val subtitle = buildString {
                     append("${widget.type.label} · ${widget.size.label}")
                     if (canStart) {
@@ -216,9 +259,27 @@ fun WidgetsScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (canStart) {
+                            if (canPin) {
                                 IconButton(
-                                    onClick = { pinWidgetToHomeScreen(context, widget.id, onShowToast) },
+                                    onClick = {
+                                        when (widget.type) {
+                                            WidgetType.CALENDAR -> pinHomeWidgetProvider(
+                                                context = context,
+                                                providerClass = StudyCalendarWidgetProvider::class.java,
+                                                widgetId = widget.id,
+                                                label = widget.title,
+                                                onFeedback = onShowToast
+                                            )
+                                            WidgetType.SMART_PLAN -> pinHomeWidgetProvider(
+                                                context = context,
+                                                providerClass = MicFocusWidgetProvider::class.java,
+                                                widgetId = widget.id,
+                                                label = widget.title,
+                                                onFeedback = onShowToast
+                                            )
+                                            else -> pinWidgetToHomeScreen(context, widget.id, onShowToast)
+                                        }
+                                    },
                                     modifier = Modifier.testTag("widget_pin_${widget.id}").size(36.dp)
                                 ) {
                                     Icon(
@@ -289,19 +350,37 @@ private fun pinWidgetToHomeScreen(
     widgetId: Long,
     onFeedback: (String) -> Unit
 ) {
+    pinHomeWidgetProvider(
+        context = context,
+        providerClass = FocusFlowWidgetProvider::class.java,
+        widgetId = widgetId,
+        label = "FocusFlow Timer",
+        onFeedback = onFeedback
+    )
+}
+
+private fun pinHomeWidgetProvider(
+    context: Context,
+    providerClass: Class<*>,
+    widgetId: Long,
+    label: String,
+    onFeedback: (String) -> Unit
+) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-        onFeedback("Long-press your device home screen and add the FocusFlow widget.")
+        onFeedback("Long-press your device home screen and add the $label widget.")
         return
     }
     val mgr = AppWidgetManager.getInstance(context)
     if (!mgr.isRequestPinAppWidgetSupported) {
-        onFeedback("Your launcher doesn't support quick pinning. Long-press your home screen to add FocusFlow.")
+        onFeedback("Your launcher doesn't support quick pinning. Long-press your home screen to add $label.")
         return
     }
-    val provider = ComponentName(context, FocusFlowWidgetProvider::class.java)
-    val callbackIntent = Intent(context, FocusFlowWidgetProvider::class.java).apply {
-        action = FocusFlowWidgetProvider.ACTION_WIDGET_PINNED
-        putExtra(FocusFlowWidgetProvider.EXTRA_WIDGET_ID, widgetId)
+    val provider = ComponentName(context, providerClass)
+    val callbackIntent = Intent(context, providerClass).apply {
+        if (providerClass == FocusFlowWidgetProvider::class.java) {
+            action = FocusFlowWidgetProvider.ACTION_WIDGET_PINNED
+            putExtra(FocusFlowWidgetProvider.EXTRA_WIDGET_ID, widgetId)
+        }
     }
     val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
@@ -318,9 +397,9 @@ private fun pinWidgetToHomeScreen(
         mgr.requestPinAppWidget(provider, null, successCallback)
     }.getOrDefault(false)
     if (requested) {
-        onFeedback("Pin prompt sent to your launcher.")
+        onFeedback("$label pin prompt sent to your launcher.")
     } else {
-        onFeedback("Long-press your home screen to place a FocusFlow widget.")
+        onFeedback("Long-press your home screen to place the $label widget.")
     }
 }
 
@@ -487,7 +566,8 @@ private fun WidgetEditorDialog(
                                 type = t
                                 if (t == WidgetType.OPEN_ENDED) mode = FocusMode.OPEN_ENDED
                                 else if (t == WidgetType.TIMER) mode = FocusMode.TIMED
-                                if (t == WidgetType.PROGRESS) size = WidgetSize.LARGE
+                                if (t == WidgetType.PROGRESS || t == WidgetType.CALENDAR) size = WidgetSize.LARGE
+                                if (t == WidgetType.CALENDAR) icon = WidgetIcon.CALENDAR
                             },
                             label = { Text(t.label) }
                         )
@@ -507,7 +587,7 @@ private fun WidgetEditorDialog(
                     }
                 }
 
-                if (type != WidgetType.PROGRESS && type != WidgetType.QUOTE) {
+                if (type != WidgetType.PROGRESS && type != WidgetType.QUOTE && type != WidgetType.CALENDAR) {
                     Text("Session mode", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FocusMode.entries.forEach { m ->
@@ -684,6 +764,7 @@ private fun WidgetEditorDialog(
                 onClick = {
                     val action = when (type) {
                         WidgetType.PROGRESS -> WidgetAction.OPEN_STATISTICS
+                        WidgetType.CALENDAR -> WidgetAction.OPEN_CALENDAR
                         else -> WidgetAction.START_SESSION
                     }
                     val mins = if (mode == FocusMode.TIMED) durationText.toIntOrNull()?.coerceIn(5, 360) ?: 30 else null

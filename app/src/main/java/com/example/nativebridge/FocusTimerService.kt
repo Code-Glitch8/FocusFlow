@@ -33,6 +33,7 @@ class FocusTimerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tickerJob: Job? = null
     private var lastWidgetStateKey: String = ""
+    private var lastMicBucket: Long = -1L
     private var lastUsageAlertPkg: String = ""
     private var lastUsageAlertMs: Long = 0L
 
@@ -49,6 +50,7 @@ class FocusTimerService : Service() {
             tickerJob = null
             FloatingOverlayManager.hide(applicationContext)
             FocusFlowWidgetProvider.refreshAllWidgets(applicationContext)
+            MicFocusWidgetProvider.refreshAllWidgets(applicationContext)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -84,6 +86,7 @@ class FocusTimerService : Service() {
                 if (active == null) {
                     FloatingOverlayManager.hide(ctx)
                     FocusFlowWidgetProvider.refreshAllWidgets(ctx)
+                    MicFocusWidgetProvider.refreshAllWidgets(ctx)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     break
@@ -111,6 +114,7 @@ class FocusTimerService : Service() {
                     )
                     FloatingOverlayManager.hide(ctx)
                     FocusFlowWidgetProvider.refreshAllWidgets(ctx)
+                    MicFocusWidgetProvider.refreshAllWidgets(ctx)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     break
@@ -152,12 +156,17 @@ class FocusTimerService : Service() {
                 // Sync system-wide floating overlay when app is outside foreground
                 FloatingOverlayManager.sync(ctx)
 
-                // Sync home screen widgets when session/break/tasks change
+                // Sync home screen widgets when session/break/tasks change, and refresh circular ring every ~10s
                 val doneTasks = dao.getSessionTasksOnce().count { it.sessionId == refreshed.id && it.completed }
+                val progressBucket = (snap.focusElapsedMs / 10_000L)
                 val widgetKey = "${refreshed.id}|${snap.isOnBreak}|${refreshed.plannedDurationMinutes}|$doneTasks"
                 if (widgetKey != lastWidgetStateKey) {
                     lastWidgetStateKey = widgetKey
                     FocusFlowWidgetProvider.refreshAllWidgets(ctx)
+                    MicFocusWidgetProvider.refreshAllWidgets(ctx)
+                } else if (progressBucket != lastMicBucket) {
+                    lastMicBucket = progressBucket
+                    MicFocusWidgetProvider.refreshAllWidgets(ctx)
                 }
 
                 // Fallback UsageStats blocker when Accessibility Service is off

@@ -57,6 +57,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.FocusFlow">
@@ -104,6 +105,15 @@
             android:theme="@style/Theme.FocusFlow" />
 
         <activity
+            android:name=".nativebridge.QuickVoiceFocusActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.FocusFlow.TranslucentDialog"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".nativebridge.FocusFlowWidgetConfigActivity"
             android:exported="true"
             android:label="@string/widget_focusflow_description"
@@ -126,6 +136,37 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/focusflow_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".nativebridge.StudyCalendarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_calendar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.action.CAL_WIDGET_PREV_MONTH" />
+                <action android:name="com.example.action.CAL_WIDGET_NEXT_MONTH" />
+                <action android:name="com.example.action.CAL_WIDGET_TODAY" />
+                <action android:name="com.example.action.CAL_WIDGET_SELECT_DAY" />
+                <action android:name="com.example.action.CAL_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/study_calendar_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".nativebridge.MicFocusWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mic_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.action.STOP_MIC_WIDGET_SESSION" />
+                <action android:name="com.example.action.REFRESH_MIC_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mic_focus_widget_info" />
         </receiver>
     </application>
 

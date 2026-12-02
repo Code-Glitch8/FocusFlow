@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -288,6 +289,7 @@ fun widgetIconToVector(icon: WidgetIcon): ImageVector = when (icon) {
     WidgetIcon.CODE -> Icons.Filled.Code
     WidgetIcon.LANGUAGE -> Icons.Filled.Language
     WidgetIcon.TROPHY -> Icons.Filled.EmojiEvents
+    WidgetIcon.CALENDAR -> Icons.Filled.CalendarMonth
 }
 
 @Composable

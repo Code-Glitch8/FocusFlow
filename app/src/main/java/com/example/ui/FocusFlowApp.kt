@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import com.example.ui.screens.CalendarScreen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -44,7 +46,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.SessionClock
@@ -106,7 +110,15 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                     selected = currentTab == tab,
                                     onClick = { viewModel.selectTopTab(tab) },
                                     icon = { Icon(tabIcon(tab), contentDescription = tab.label) },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.shortLabel,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 10.sp
+                                        )
+                                    },
                                     modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
                                 )
                             }
@@ -154,7 +166,14 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                             selected = currentTab == tab,
                                             onClick = { viewModel.selectTopTab(tab) },
                                             icon = { Icon(tabIcon(tab), contentDescription = tab.label) },
-                                            label = { Text(tab.label) },
+                                            label = {
+                                                Text(
+                                                    text = tab.label,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
                                             modifier = Modifier.testTag("rail_tab_${tab.name.lowercase()}")
                                         )
                                     }
@@ -243,6 +262,8 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                     onStopSession = { viewModel.stopActiveSession(abandoned = false) },
                                     onOpenFocusTab = { viewModel.selectTopTab(TopTab.FOCUS) },
                                     onOpenStatistics = { viewModel.selectTopTab(TopTab.STATISTICS) },
+                                    onOpenCalendar = { viewModel.selectTopTab(TopTab.CALENDAR) },
+                                    onStartStudyTaskEvent = viewModel::startStudyTaskEvent,
                                     onOpenHistory = { viewModel.navigateTo(FocusRoute.History) },
                                     onOpenSessionSummary = { id -> viewModel.navigateTo(FocusRoute.SessionSummary(id)) },
                                     onDismissSnapGptBanner = viewModel::dismissSnapGptBanner,
@@ -289,7 +310,19 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                     onTestGuardTarget = viewModel::testOpenTarget,
                                     onDismissGuardBanner = viewModel::dismissGuardBanner
                                 )
-                                TopTab.STATISTICS -> StatisticsScreen(
+                                                                TopTab.CALENDAR -> CalendarScreen(
+                                    state = state,
+                                    calendarEvents = state.calendarEvents,
+                                    studyGoals = state.studyGoals,
+                                    onGeneratePlan = viewModel::generateStudyPlan,
+                                    onToggleDayOff = viewModel::toggleCalendarDayOff,
+                                    onStartStudyTaskEvent = viewModel::startStudyTaskEvent,
+                                    onDeleteEvent = viewModel::deleteCalendarEvent,
+                                    onRescheduleEvent = viewModel::rescheduleCalendarEvent,
+                                    onStartVoice = viewModel::startVoiceCapture,
+                                    onStopVoice = viewModel::stopVoiceCapture
+                                )
+                                 TopTab.STATISTICS -> StatisticsScreen(
                                     state = state,
                                     onRateChapter = viewModel::setChapterConfidence,
                                     onOpenHistory = { viewModel.navigateTo(FocusRoute.History) }
@@ -390,7 +423,8 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                 onSelectProvider = viewModel::selectActiveProvider,
                                 onUpsertProvider = viewModel::upsertProvider,
                                 onDeleteProvider = viewModel::deleteProvider,
-                                onTestProvider = viewModel::testProvider
+                                onTestProvider = viewModel::testProvider,
+                                onFetchModels = viewModel::fetchProviderModels
                             )
 
                             FocusRoute.DataSettings -> DataSettingsScreen(
@@ -455,6 +489,7 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
 
 private fun tabIcon(tab: TopTab) = when (tab) {
     TopTab.HOME -> Icons.Filled.Home
+    TopTab.CALENDAR -> Icons.Filled.CalendarMonth
     TopTab.TASKS -> Icons.Filled.CheckBox
     TopTab.FOCUS -> Icons.Filled.Timer
     TopTab.STATISTICS -> Icons.Filled.BarChart

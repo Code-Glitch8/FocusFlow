@@ -23,11 +23,14 @@ import com.example.data.local.SessionSummaryEntity
 import com.example.data.local.SessionTaskEntity
 import com.example.data.local.SettingsDataStore
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.CalendarEventEntity
+import com.example.data.local.StudyGoalEntity
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SubtaskEntity
 import com.example.domain.BlockPolicy
 import com.example.domain.EarnedBreakCalculator
 import com.example.domain.SessionClock
+import com.example.domain.StudyCalendarEngine
 import com.example.domain.StudyPlanParser
 import com.example.domain.StudyStatsCalculator
 import com.example.domain.YouTubeUiClassifier
@@ -53,9 +56,11 @@ import com.example.nativebridge.FocusFlowWidgetProvider
 import com.example.nativebridge.FocusTimerService
 import com.example.nativebridge.LanPeerInfo
 import com.example.nativebridge.LanSyncManager
+import com.example.nativebridge.MicFocusWidgetProvider
 import com.example.nativebridge.ShieldOverlayManager
 import com.example.nativebridge.ShieldPolicySnapshot
 import com.example.nativebridge.ShieldStateBridge
+import com.example.nativebridge.StudyCalendarWidgetProvider
 import com.example.nativebridge.UsageStatsHelper
 import com.example.nativebridge.VoiceInputManager
 import kotlinx.coroutines.CancellationException
@@ -93,6 +98,8 @@ data class FocusFlowUiState(
     val breakConfig: BreakConfigEntity = SeedData.defaultBreakConfig(),
     val summaries: List<SessionSummaryEntity> = emptyList(),
     val widgets: List<DashboardWidgetEntity> = emptyList(),
+    val calendarEvents: List<CalendarEventEntity> = emptyList(),
+    val studyGoals: List<StudyGoalEntity> = emptyList(),
     val activeSession: FocusSessionEntity? = null,
     val activeTime: SessionTimeSnapshot? = null,
     val activeEarnedBreaks: EarnedBreakSnapshot? = null,
@@ -195,9 +202,11 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private val metaDataFlow = combine(
         repository.customCatalogAppsFlow,
         repository.summariesFlow,
-        repository.widgetsFlow
-    ) { customCatalog, summaries, widgets ->
-        MetaDataSlice(customCatalog, summaries, widgets)
+        repository.widgetsFlow,
+        repository.calendarEventsFlow,
+        repository.studyGoalsFlow
+    ) { customCatalog, summaries, widgets, calendarEvents, studyGoals ->
+        MetaDataSlice(customCatalog, summaries, widgets, calendarEvents, studyGoals)
     }
 
     private val transientFlow = combine(
@@ -271,6 +280,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             breakConfig = sess.breakConfig,
             summaries = meta.summaries,
             widgets = meta.widgets,
+            calendarEvents = meta.calendarEvents,
+            studyGoals = meta.studyGoals,
             activeSession = activeSession,
             activeTime = activeTime,
             activeEarnedBreaks = activeEarnedBreaks,
@@ -496,11 +507,12 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         when (widget.action) {
             com.example.model.WidgetAction.OPEN_STATISTICS -> selectTopTab(TopTab.STATISTICS)
             com.example.model.WidgetAction.OPEN_AI_SETUP -> navigateTo(FocusRoute.AiSettings)
+            com.example.model.WidgetAction.OPEN_CALENDAR -> selectTopTab(TopTab.CALENDAR)
             com.example.model.WidgetAction.START_SESSION -> {
-                if (widget.type == com.example.model.WidgetType.PROGRESS) {
-                    selectTopTab(TopTab.STATISTICS)
-                } else {
-                    navigateTo(
+                when (widget.type) {
+                    com.example.model.WidgetType.PROGRESS -> selectTopTab(TopTab.STATISTICS)
+                    com.example.model.WidgetType.CALENDAR -> selectTopTab(TopTab.CALENDAR)
+                    else -> navigateTo(
                         FocusRoute.SessionPrep(
                             title = widget.title,
                             mode = widget.mode,
@@ -547,6 +559,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val sessionId = repository.startSessionFromWidget(widget.id)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
             if (sessionId > 0L) {
                 if (uiState.value.settings.autoLaunchSnapGpt) {
                     val pkg = uiState.value.settings.snapGptPackage
@@ -752,6 +765,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             _backStack.value = emptyList()
             _route.value = FocusRoute.Tab(if (launchMinimized) TopTab.HOME else TopTab.FOCUS)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
             if (launchMinimized) {
                 _toast.value = "Focus session started right from Home."
             }
@@ -762,6 +776,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.toggleSessionTask(task)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
@@ -770,6 +785,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.addTaskToActiveSession(activeId, title, minutes)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
@@ -777,6 +793,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.deleteSessionTask(taskId)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
@@ -788,6 +805,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 _toast.value = "Complete more tasks to earn this break."
             } else {
                 FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+                MicFocusWidgetProvider.refreshAllWidgets(getApplication())
             }
         }
     }
@@ -797,6 +815,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.endBreakEarly(activeId)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
@@ -805,6 +824,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.updateSessionDuration(activeId, newMinutes)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
@@ -817,6 +837,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.completeSession(sessionId, endedAtMs, abandoned)
             FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
             _backStack.value = listOf(FocusRoute.Tab(TopTab.HOME))
             _route.value = FocusRoute.SessionSummary(sessionId)
             if (uiState.value.settings.autoSummaryEnabled) {
@@ -1053,6 +1074,12 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    suspend fun fetchProviderModels(provider: AiProviderProfile): Result<List<String>> {
+        return runCatching {
+            aiService.fetchAvailableModels(provider)
+        }
+    }
+
     // Backup & LAN Sync
     suspend fun exportDatabaseJson(): String = repository.exportDatabaseJson()
 
@@ -1077,6 +1104,9 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearAllStudyData() {
         viewModelScope.launch {
             repository.clearAllStudyData()
+            StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
             _toast.value = "Study data cleared. Default workspace restored."
         }
     }
@@ -1135,6 +1165,242 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun createNewDraftId(): String = UUID.randomUUID().toString()
+
+    fun generateStudyPlan(planText: String) {
+        viewModelScope.launch {
+            _aiBusy.value = true
+            try {
+                val clean = planText.trim()
+                if (clean.isEmpty()) return@launch
+                val lower = clean.lowercase()
+                val nowMs = System.currentTimeMillis()
+
+                // Handle voice/text reschedule commands e.g. "move today's chemistry to tomorrow"
+                if (listOf("move", "reschedule", "shift", "postpone").any { lower.contains(it) }) {
+                    val subjectMatch = uiState.value.subjects.firstOrNull { lower.contains(it.name.lowercase()) }
+                    val pendingEvents = uiState.value.calendarEvents.filter {
+                        it.eventType == StudyCalendarEngine.EVENT_TYPE_STUDY && it.status != "COMPLETED"
+                    }
+                    val matching = if (subjectMatch != null) {
+                        pendingEvents.filter {
+                            it.subjectId == subjectMatch.id || it.title.contains(subjectMatch.name, ignoreCase = true)
+                        }
+                    } else {
+                        pendingEvents.take(1)
+                    }
+                    if (matching.isNotEmpty()) {
+                        val daysOffset = if (lower.contains("next week")) 7 else 1
+                        matching.forEach { ev ->
+                            repository.updateCalendarEvent(StudyCalendarEngine.rescheduleEvent(ev, daysOffset))
+                        }
+                        StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                        _toast.value = "Rescheduled ${matching.size} event(s) forward by $daysOffset day(s)."
+                        return@launch
+                    }
+                }
+
+                val scheduleIntent = StudyCalendarEngine.parseScheduleIntent(clean, nowMs)
+                val existingEvents = uiState.value.calendarEvents.toMutableList()
+
+                // Automatically strip School & PW protection on any user-declared off-days / holidays
+                if (scheduleIntent.offDateKeys.isNotEmpty()) {
+                    val protectedToDelete = existingEvents.filter { ev ->
+                        (ev.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS ||
+                            ev.eventType == StudyCalendarEngine.EVENT_TYPE_SCHOOL_CLASS) &&
+                            StudyCalendarEngine.dateKey(ev.startDateTime) in scheduleIntent.offDateKeys
+                    }
+                    protectedToDelete.forEach { ev ->
+                        repository.deleteCalendarEvent(ev.id)
+                        existingEvents.remove(ev)
+                    }
+
+                    val existingHolidayKeys = existingEvents
+                        .filter { it.eventType == StudyCalendarEngine.EVENT_TYPE_HOLIDAY }
+                        .map { StudyCalendarEngine.dateKey(it.startDateTime) }
+                        .toSet()
+
+                    val newHolidayMarkers = scheduleIntent.offDateKeys
+                        .filter { it !in existingHolidayKeys }
+                        .mapNotNull { key ->
+                            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+                            val parts = key.split("-")
+                            if (parts.size == 3) {
+                                cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt(), 0, 0, 0)
+                                cal.set(java.util.Calendar.MILLISECOND, 0)
+                                val dStart = cal.timeInMillis
+                                CalendarEventEntity(
+                                    title = "Declared Off Day / Holiday",
+                                    description = "School & PW protection removed from your plan",
+                                    eventType = StudyCalendarEngine.EVENT_TYPE_HOLIDAY,
+                                    startDateTime = dStart,
+                                    endDateTime = dStart + 86399000L,
+                                    durationMinutes = 24 * 60,
+                                    isRecurring = false,
+                                    priority = 19
+                                )
+                            } else null
+                        }
+                    if (newHolidayMarkers.isNotEmpty()) {
+                        repository.insertCalendarEvents(newHolidayMarkers)
+                        existingEvents.addAll(newHolidayMarkers)
+                    }
+                }
+
+                if (scheduleIntent.isOffDayOnlyCommand) {
+                    StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                    _toast.value = "Removed School & PW protection for ${scheduleIntent.offDateKeys.size} holiday/off day(s)."
+                    return@launch
+                }
+
+                val subject = uiState.value.subjects.firstOrNull { lower.contains(it.name.lowercase()) }
+                val days = when {
+                    scheduleIntent.explicitDayCount != null -> scheduleIntent.explicitDayCount
+                    scheduleIntent.specificStartDateMs != null -> 1
+                    else -> 7
+                }
+
+                val countUnitMatch = Regex("""(\d+)\s*(pyqs?|questions?|qs?|problems?|chapters?|pages?|mcqs?)\b""").find(lower)
+                val parsedCount = countUnitMatch?.groupValues?.get(1)?.toIntOrNull()
+                val unit = countUnitMatch?.groupValues?.get(2) ?: "questions"
+                val isPerDay = lower.contains("daily") || lower.contains("per day") || lower.contains("every day")
+
+                val totalTarget = when {
+                    parsedCount != null && isPerDay -> parsedCount * days
+                    parsedCount != null -> parsedCount
+                    else -> 20 * days
+                }.coerceAtLeast(1)
+                val dailyTarget = (totalTarget / days).coerceAtLeast(1)
+
+                val dailyMinutes = if (StudyPlanParser.hasExplicitDuration(clean)) {
+                    StudyPlanParser.estimateMinutes(clean).coerceIn(15, 360)
+                } else {
+                    60
+                }
+                val estTotalMinutes = dailyMinutes * days
+
+                val goalTitle = clean
+                    .replace(Regex("""\s+"""), " ")
+                    .take(36)
+
+                val startMs = scheduleIntent.specificStartDateMs ?: StudyCalendarEngine.startOfDayMillis(nowMs)
+                val goal = StudyGoalEntity(
+                    title = goalTitle,
+                    subjectId = subject?.id,
+                    totalTarget = totalTarget,
+                    completedTarget = 0,
+                    unit = unit,
+                    startDate = startMs,
+                    endDate = startMs + days * 86400000L,
+                    dailyTarget = dailyTarget,
+                    estimatedTotalMinutes = estTotalMinutes,
+                    status = "ACTIVE"
+                )
+                val goalId = repository.insertStudyGoal(goal)
+                val goalWithId = goal.copy(id = goalId)
+
+                val generatedEvents = StudyCalendarEngine.distributeGoal(
+                    goal = goalWithId,
+                    recurringClasses = emptyList(),
+                    existingEvents = existingEvents,
+                    declaredOffDateKeys = scheduleIntent.offDateKeys
+                )
+                repository.insertCalendarEvents(generatedEvents)
+                StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                val studyCount = generatedEvents.count { it.eventType == StudyCalendarEngine.EVENT_TYPE_STUDY }
+                val offNote = if (scheduleIntent.offDateKeys.isNotEmpty()) {
+                    " (${scheduleIntent.offDateKeys.size} holiday protection(s) cleared)"
+                } else ""
+                _toast.value = "Scheduled $studyCount study block(s) across $days day(s)$offNote."
+            } catch (e: Exception) {
+                _toast.value = "Failed to generate plan: ${e.localizedMessage}"
+            } finally {
+                _aiBusy.value = false
+            }
+        }
+    }
+
+    fun toggleCalendarDayOff(dateMs: Long) {
+        viewModelScope.launch {
+            val dayStart = StudyCalendarEngine.startOfDayMillis(dateMs)
+            val dayEnd = dayStart + 86400000L
+            val existingHoliday = uiState.value.calendarEvents.firstOrNull {
+                it.eventType == StudyCalendarEngine.EVENT_TYPE_HOLIDAY && it.startDateTime in dayStart until dayEnd
+            }
+            if (existingHoliday != null) {
+                repository.deleteCalendarEvent(existingHoliday.id)
+                _toast.value = "Restored normal School & PW schedule for this date."
+            } else {
+                // Remove any persisted protection events on this date and add HOLIDAY marker
+                uiState.value.calendarEvents
+                    .filter {
+                        (it.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS ||
+                            it.eventType == StudyCalendarEngine.EVENT_TYPE_SCHOOL_CLASS) &&
+                            it.startDateTime in dayStart until dayEnd
+                    }
+                    .forEach { repository.deleteCalendarEvent(it.id) }
+
+                repository.insertCalendarEvents(
+                    listOf(
+                        CalendarEventEntity(
+                            title = "Declared Off Day / Holiday",
+                            description = "School & PW protection turned off manually",
+                            eventType = StudyCalendarEngine.EVENT_TYPE_HOLIDAY,
+                            startDateTime = dayStart,
+                            endDateTime = dayEnd - 1L,
+                            durationMinutes = 24 * 60,
+                            isRecurring = false,
+                            priority = 19
+                        )
+                    )
+                )
+                _toast.value = "Marked as Off Day — School & PW protection removed."
+            }
+            StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+        }
+    }
+
+    fun deleteCalendarEvent(id: Long) {
+        viewModelScope.launch {
+            if (id > 0L) {
+                repository.deleteCalendarEvent(id)
+                StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                _toast.value = "Calendar event deleted."
+            }
+        }
+    }
+
+    fun rescheduleCalendarEvent(event: CalendarEventEntity) {
+        viewModelScope.launch {
+            val updated = StudyCalendarEngine.rescheduleEvent(event, daysOffset = 1)
+            repository.updateCalendarEvent(updated)
+            StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+            _toast.value = "Event rescheduled to tomorrow."
+        }
+    }
+
+    fun startStudyTaskEvent(event: CalendarEventEntity) {
+        viewModelScope.launch {
+            startStudySession(
+                label = event.title,
+                mode = FocusMode.TIMED,
+                plannedDurationMinutes = event.durationMinutes.coerceAtLeast(10),
+                strictMode = uiState.value.settings.strictDefault,
+                rawStudyPlan = event.description,
+                subjectPlans = emptyList(),
+                draftTasks = listOf(
+                    DraftStudyTask(
+                        id = "cal_${event.id}",
+                        title = event.title,
+                        estimatedMinutes = event.durationMinutes,
+                        subjectId = event.subjectId,
+                        origin = TaskOrigin.AI_TEXT
+                    )
+                ),
+                selectedStudyTaskIds = emptyList(),
+                launchMinimized = false
+            )
+        }
+    }
 }
 
 private data class BaseDataSlice(
@@ -1164,7 +1430,9 @@ private data class AuxDataSlice(
 private data class MetaDataSlice(
     val customCatalog: List<CustomCatalogAppEntity>,
     val summaries: List<SessionSummaryEntity>,
-    val widgets: List<DashboardWidgetEntity>
+    val widgets: List<DashboardWidgetEntity>,
+    val calendarEvents: List<CalendarEventEntity>,
+    val studyGoals: List<StudyGoalEntity>
 )
 
 private data class NavTransient(

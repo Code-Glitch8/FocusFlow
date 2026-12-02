@@ -16,6 +16,8 @@ import com.example.data.local.SessionSummaryEntity
 import com.example.data.local.SessionTaskEntity
 import com.example.data.local.SettingsDataStore
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.CalendarEventEntity
+import com.example.data.local.StudyGoalEntity
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SubtaskEntity
 import com.example.domain.EarnedBreakCalculator
@@ -66,9 +68,27 @@ class FocusFlowRepository(
     val summariesFlow: Flow<List<SessionSummaryEntity>> = dao.observeSummaries()
     val widgetsFlow: Flow<List<DashboardWidgetEntity>> = dao.observeWidgets()
     val customCatalogAppsFlow: Flow<List<CustomCatalogAppEntity>> = dao.observeCustomCatalogApps()
+    val calendarEventsFlow: Flow<List<CalendarEventEntity>> = dao.observeCalendarEvents()
+    val studyGoalsFlow: Flow<List<StudyGoalEntity>> = dao.observeStudyGoals()
 
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
     val providersFlow: Flow<List<AiProviderProfile>> = settingsStore.providersFlow
+
+    suspend fun insertStudyGoal(goal: StudyGoalEntity): Long = withContext(Dispatchers.IO) {
+        dao.insertStudyGoal(goal)
+    }
+
+    suspend fun insertCalendarEvents(events: List<CalendarEventEntity>) = withContext(Dispatchers.IO) {
+        dao.insertCalendarEvents(events)
+    }
+
+    suspend fun deleteCalendarEvent(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteCalendarEvent(id)
+    }
+
+    suspend fun updateCalendarEvent(event: CalendarEventEntity) = withContext(Dispatchers.IO) {
+        dao.updateCalendarEvent(event)
+    }
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         val currentSettings = settingsStore.getSettingsOnce()
@@ -105,9 +125,23 @@ class FocusFlowRepository(
             }
 
             // Default widgets
-            if (dao.getWidgetsOnce().isEmpty()) {
-                val seededSubjects = dao.getSubjectsOnce()
-                dao.insertWidgets(SeedData.defaultWidgets(seededSubjects))
+            val existingWidgets = dao.getWidgetsOnce().toMutableList()
+            val seededSubjects = dao.getSubjectsOnce()
+            val defaults = SeedData.defaultWidgets(seededSubjects)
+            if (existingWidgets.isEmpty()) {
+                dao.insertWidgets(defaults)
+            } else {
+                var nextSort = (existingWidgets.maxOfOrNull { it.sortOrder } ?: -1) + 1
+                if (existingWidgets.none { it.type == WidgetType.SMART_PLAN }) {
+                    defaults.firstOrNull { it.type == WidgetType.SMART_PLAN }?.let { w ->
+                        dao.insertWidget(w.copy(sortOrder = nextSort++))
+                    }
+                }
+                if (existingWidgets.none { it.type == WidgetType.CALENDAR }) {
+                    defaults.firstOrNull { it.type == WidgetType.CALENDAR }?.let { w ->
+                        dao.insertWidget(w.copy(sortOrder = nextSort++))
+                    }
+                }
             }
 
             settingsStore.updateSettings { it.copy(seedVersion = SeedData.CURRENT_SEED_VERSION) }
@@ -408,7 +442,9 @@ class FocusFlowRepository(
         ensureSeeded()
         val widgets = dao.getWidgetsOnce()
         val target = widgets.find { it.id == widgetId }
-            ?: widgets.firstOrNull { it.type != WidgetType.PROGRESS && it.type != WidgetType.QUOTE }
+            ?: widgets.firstOrNull {
+                it.type != WidgetType.PROGRESS && it.type != WidgetType.QUOTE && it.type != WidgetType.CALENDAR
+            }
         val settings = settingsStore.getSettingsOnce()
         val subjects = dao.getSubjectsOnce()
 
@@ -1097,6 +1133,9 @@ class FocusFlowRepository(
         dao.clearPresetChapters()
         dao.clearPresetTasks()
         dao.clearSummaries()
+        dao.clearStudyGoals()
+        dao.clearCalendarEvents()
+        dao.clearRecurringClasses()
         ensureSeeded()
     }
 

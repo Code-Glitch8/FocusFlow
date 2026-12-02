@@ -12,4 +12,8 @@
     <string name="notification_channel_timer_desc">Live focus and break countdown during study sessions</string>
     <string name="notification_action_open">Open FocusFlow</string>
     <string name="widget_focusflow_description">Displays active Session-in-Progress countdown or starts a configured FocusFlow session with one tap.</string>
+    <string name="widget_calendar_label">FocusFlow Calendar</string>
+    <string name="widget_calendar_description">Full monthly study calendar on your home screen showing Indian holidays, school/PW schedules, and daily tasks/PYQs.</string>
+    <string name="widget_mic_label">FocusFlow Voice Start</string>
+    <string name="widget_mic_description">One-tap microphone widget to speak your tasks &amp; timer and track circular focus progress right from the home screen.</string>
 </resources>
