@@ -2,13 +2,7 @@ name: Build FocusFlow APK
 
 on:
   push:
-    branches:
-      - main
-      - master
   pull_request:
-    branches:
-      - main
-      - master
   workflow_dispatch:
 
 permissions:
@@ -44,8 +38,11 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare debug signing keystore
+      - name: Prepare environment & debug keystore
         run: |
+          if [ ! -f "$GITHUB_WORKSPACE/.env" ] && [ -f "$GITHUB_WORKSPACE/.env.example" ]; then
+            cp "$GITHUB_WORKSPACE/.env.example" "$GITHUB_WORKSPACE/.env"
+          fi
           if [ -s "$GITHUB_WORKSPACE/debug.keystore.base64" ] && base64 -d "$GITHUB_WORKSPACE/debug.keystore.base64" > "$GITHUB_WORKSPACE/debug.keystore" && keytool -list -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
             echo "Decoded debug.keystore from debug.keystore.base64"
           else
