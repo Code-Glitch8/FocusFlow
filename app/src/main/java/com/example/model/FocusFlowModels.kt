@@ -28,6 +28,11 @@ enum class TaskStatus {
     DONE
 }
 
+enum class TasksSubTab(val label: String) {
+    TODAY("Today"),
+    ALL("All Tasks")
+}
+
 enum class WidgetType(val label: String) {
     TIMER("Timer"),
     OPEN_ENDED("Open focus"),
@@ -258,6 +263,22 @@ data class CatalogApp(
 
 data class AiExtractResult(
     val tasks: List<DraftStudyTask>,
+    val providerUsed: String,
+    val warning: String? = null
+)
+
+data class DailyTodoDraft(
+    val id: String,
+    val title: String,
+    val estimatedMinutes: Int? = null,
+    val subjectId: Long? = null,
+    val chapterId: Long? = null,
+    val subtasks: List<SubtaskDraft> = emptyList(),
+    val origin: TaskOrigin = TaskOrigin.AI_VOICE
+)
+
+data class DailyTodoExtractResult(
+    val tasks: List<DailyTodoDraft>,
     val providerUsed: String,
     val warning: String? = null
 )

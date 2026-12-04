@@ -34,6 +34,18 @@ import com.example.ui.components.FocusFlowCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SettingsNavRow
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import com.example.data.remote.CloudSyncUiState
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -41,7 +53,9 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onToggleBubble: (Boolean) -> Unit,
     onToggleStrictDefault: (Boolean) -> Unit,
-    onNavigate: (FocusRoute) -> Unit
+    onNavigate: (FocusRoute) -> Unit,
+    onSyncCloudNow: () -> Unit = {},
+    onSignOut: () -> Unit = {}
 ) {
     val activeAiBadge = state.activeProvider?.name ?: "Built-in Gemini"
     val blockedCount = state.blockedApps.size + if (state.settings.blockYoutubeApp) 1 else 0
@@ -53,6 +67,84 @@ fun SettingsScreen(
     ) {
         item {
             Text("Settings", style = MaterialTheme.typography.headlineLarge)
+        }
+
+        item {
+            FocusFlowCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader("Google Account & Firebase Cloud")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = "Google account",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(38.dp)
+                    )
+                    androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.userDisplayName ?: "FocusFlow Student",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = state.userEmail ?: "Signed in with Google",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.CloudDone,
+                        contentDescription = "Cloud status",
+                        tint = if (state.cloudSyncState is CloudSyncUiState.Error) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                val syncLabel = when (val cs = state.cloudSyncState) {
+                    is CloudSyncUiState.Loading -> "Connecting to Cloud Firestore..."
+                    is CloudSyncUiState.Success -> {
+                        val s = cs.data
+                        "${s.lastUpdatedLabel} · ${s.taskCount} tasks · ${s.sessionCount} sessions · ${s.eventCount} events"
+                    }
+                    is CloudSyncUiState.Error -> "Cloud sync note: ${cs.message}"
+                }
+                Text(
+                    text = syncLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.cloudSyncState is CloudSyncUiState.Error) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onSyncCloudNow,
+                        enabled = !state.cloudSyncBusy,
+                        modifier = Modifier.weight(1f).testTag("settings_cloud_sync_now")
+                    ) {
+                        if (state.cloudSyncBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.cloudSyncBusy) "Syncing..." else "Sync now")
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        modifier = Modifier.weight(1f).testTag("settings_sign_out_button")
+                    ) {
+                        Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Sign out")
+                    }
+                }
+            }
         }
 
         item {

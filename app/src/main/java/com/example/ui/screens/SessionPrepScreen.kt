@@ -649,7 +649,10 @@ fun SessionPrepScreen(
                                         if (selected) selectedPendingIds.remove(st.id)
                                         else selectedPendingIds.add(st.id)
                                     },
-                                    label = { Text("${st.title} (${st.estimatedMinutes}m)") }
+                                    label = {
+                                        val timeSuffix = st.estimatedMinutes?.let { " (${it}m)" } ?: ""
+                                        Text("${st.title}$timeSuffix")
+                                    }
                                 )
                             }
                         }

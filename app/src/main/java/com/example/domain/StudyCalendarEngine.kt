@@ -736,4 +736,36 @@ object StudyCalendarEngine {
             status = "RESCHEDULED"
         )
     }
+
+    fun todayDateKey(nowMs: Long = System.currentTimeMillis()): String = dateKey(nowMs)
+
+    fun formatShortDateFromKey(dateKey: String): String {
+        val parts = dateKey.split("-")
+        if (parts.size != 3) return dateKey
+        val year = parts[0].toIntOrNull() ?: return dateKey
+        val month1 = parts[1].toIntOrNull() ?: return dateKey
+        val day = parts[2].toIntOrNull() ?: return dateKey
+        val cal = Calendar.getInstance(IST).apply {
+            set(year, month1 - 1, day, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val monthName = cal.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.US) ?: parts[1]
+        return "$monthName $day"
+    }
+
+    fun formatCarryoverSubtitle(taskDateKey: String, todayKey: String): String {
+        if (taskDateKey.isBlank()) return "You left this out"
+        val parts = todayKey.split("-")
+        val yesterdayKey = if (parts.size == 3) {
+            val cal = Calendar.getInstance(IST).apply {
+                set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt(), 12, 0, 0)
+                add(Calendar.DAY_OF_MONTH, -1)
+            }
+            dateKey(cal.timeInMillis)
+        } else ""
+        return when (taskDateKey) {
+            yesterdayKey -> "You left this out · Yesterday"
+            else -> "You left this out · ${formatShortDateFromKey(taskDateKey)}"
+        }
+    }
 }

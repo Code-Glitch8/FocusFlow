@@ -9,6 +9,7 @@ import com.example.data.local.BreakConfigEntity
 import com.example.data.local.ChapterEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.StudyGoalEntity
+import com.example.data.local.StudyTaskEntity
 import com.example.data.local.SubjectEntity
 import com.example.domain.AiGrounding
 import com.example.domain.BlockPolicy
@@ -28,6 +29,7 @@ import com.example.model.SubjectPlan
 import com.example.model.YouTubeScreenKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -291,5 +293,43 @@ class FocusFlowLogicTest {
 
         val fullEndpointProfile = blankProfile.copy(baseUrl = "https://gateway.example.com/v1/chat/completions/")
         assertEquals("https://gateway.example.com/v1", OpenAiCompatHelper.resolveBaseUrl(fullEndpointProfile))
+    }
+
+    @Test
+    fun dailyTodo_parserOptionalDurationAndCarryoverSubtitle_workCorrectly() {
+        val subjects = SeedData.BUILT_IN_SUBJECTS.mapIndexed { idx, name -> SubjectEntity(idx + 1L, name, true, idx) }
+        val chapters = listOf(ChapterEntity(1L, 1L, "Quadratic Equations", 0))
+
+        val todos = StudyPlanParser.parseDailyTodos(
+            rawPlan = "Pack lab manual, solve 20 math PYQs, revise organic chemistry for 45 minutes and call mentor",
+            subjects = subjects,
+            chapters = chapters
+        )
+        assertEquals(4, todos.size)
+        assertNull(todos[0].estimatedMinutes) // "Pack lab manual" has no time mentioned
+        assertEquals(40, todos[1].estimatedMinutes) // 20 PYQs -> 40m
+        assertEquals(45, todos[2].estimatedMinutes) // explicit 45 minutes
+        assertNull(todos[3].estimatedMinutes) // "call mentor" has no time mentioned
+
+        val taskWithKey = StudyTaskEntity(
+            title = "Carryover task",
+            estimatedMinutes = null,
+            scheduledDateKey = "2026-12-03",
+            createdAt = 1796284800000L
+        )
+        assertEquals("2026-12-03", taskWithKey.effectiveDateKey())
+
+        assertEquals(
+            "You left this out · Yesterday",
+            StudyCalendarEngine.formatCarryoverSubtitle("2026-12-03", "2026-12-04")
+        )
+        assertEquals(
+            "You left this out · Dec 1",
+            StudyCalendarEngine.formatCarryoverSubtitle("2026-12-01", "2026-12-04")
+        )
+        assertEquals(
+            "You left this out",
+            StudyCalendarEngine.formatCarryoverSubtitle("", "2026-12-04")
+        )
     }
 }

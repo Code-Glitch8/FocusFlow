@@ -72,6 +72,7 @@ import com.example.data.local.CalendarEventEntity
 import com.example.data.local.DashboardWidgetEntity
 import com.example.data.local.SessionTaskEntity
 import com.example.domain.SessionClock
+import com.example.domain.StudyCalendarEngine
 import com.example.domain.StudyPlanParser
 import com.example.model.DraftStudyTask
 import com.example.model.FocusMode
@@ -79,6 +80,7 @@ import com.example.model.ProgressRange
 import com.example.model.SessionStatus
 import com.example.model.SubjectPlan
 import com.example.model.TaskOrigin
+import com.example.model.TaskStatus
 import com.example.model.WidgetAction
 import com.example.model.WidgetSize
 import com.example.model.WidgetType
@@ -125,6 +127,7 @@ fun HomeScreen(
     onOpenFocusTab: () -> Unit,
     onOpenStatistics: () -> Unit,
     onOpenCalendar: () -> Unit,
+    onOpenTodayTodos: (triggerDictate: Boolean) -> Unit,
     onStartStudyTaskEvent: (CalendarEventEntity) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSessionSummary: (Long) -> Unit,
@@ -509,6 +512,152 @@ fun HomeScreen(
                             ) {
                                 Text("Focus view", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+                    }
+                }
+            }
+
+            // Today's To-Do Shortcut Card (with red carryover warning when older items remain)
+            item {
+                val todayKey = remember(state.nowMs) { StudyCalendarEngine.todayDateKey(state.nowMs) }
+                val overduePending = remember(state.studyTasks, todayKey) {
+                    state.studyTasks.filter {
+                        it.status == TaskStatus.PENDING &&
+                            !it.carryoverDismissed &&
+                            it.effectiveDateKey() < todayKey
+                    }
+                }
+                val todayPending = remember(state.studyTasks, todayKey) {
+                    state.studyTasks.filter {
+                        it.status == TaskStatus.PENDING && it.effectiveDateKey() == todayKey
+                    }
+                }
+                val hasOverdue = overduePending.isNotEmpty()
+                FocusFlowCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_today_todo_card"),
+                    borderColor = if (hasOverdue) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                    onClick = { onOpenTodayTodos(false) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "TODAY'S TO-DO LIST",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                )
+                                if (hasOverdue) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer
+                                    ) {
+                                        Text(
+                                            text = "${overduePending.size} left out",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = when {
+                                    overduePending.isNotEmpty() && todayPending.isNotEmpty() ->
+                                        "${todayPending.size} for today · ${overduePending.size} left over from earlier"
+                                    overduePending.isNotEmpty() ->
+                                        "${overduePending.size} unfinished item(s) — You left this out"
+                                    todayPending.isNotEmpty() ->
+                                        "${todayPending.size} open item(s) for today"
+                                    else -> "Dictate your daily plan to get started"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (hasOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    val previewItems = remember(overduePending, todayPending) {
+                        (overduePending.map { it to true } + todayPending.map { it to false }).take(2)
+                    }
+                    if (previewItems.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            previewItems.forEach { (itemTask, isCarryover) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "• ${itemTask.title}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isCarryover) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isCarryover) {
+                                            Text(
+                                                text = "  ${StudyCalendarEngine.formatCarryoverSubtitle(itemTask.effectiveDateKey(), todayKey)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                    itemTask.estimatedMinutes?.let { mins ->
+                                        Text(
+                                            text = "~${mins}m",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onOpenTodayTodos(true) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_today_todo_dictate"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Dictate", maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = { onOpenTodayTodos(false) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_today_todo_open"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Open Today", maxLines = 1, softWrap = false)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

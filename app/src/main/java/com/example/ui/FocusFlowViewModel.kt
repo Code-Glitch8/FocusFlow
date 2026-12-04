@@ -2,17 +2,22 @@ package com.example.ui
 
 import android.app.Application
 import android.util.Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.StudyAiService
 import com.example.data.FocusFlowRepository
 import com.example.data.SeedData
 import com.example.data.local.AllowedAppEntity
 import com.example.data.local.BlockedAppEntity
 import com.example.data.local.BreakConfigEntity
+import com.example.data.local.CalendarEventEntity
 import com.example.data.local.ChapterEntity
 import com.example.data.local.CustomCatalogAppEntity
 import com.example.data.local.DashboardWidgetEntity
+import com.example.data.local.FocusFlowDao
 import com.example.data.local.FocusFlowDatabase
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.PresetChapterEntity
@@ -22,18 +27,23 @@ import com.example.data.local.SessionChapterEntity
 import com.example.data.local.SessionSummaryEntity
 import com.example.data.local.SessionTaskEntity
 import com.example.data.local.SettingsDataStore
-import com.example.data.local.StudyTaskEntity
-import com.example.data.local.CalendarEventEntity
 import com.example.data.local.StudyGoalEntity
+import com.example.data.local.StudyTaskEntity
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SubtaskEntity
+import com.example.data.remote.CloudSyncSummary
+import com.example.data.remote.CloudSyncUiState
+import com.example.data.remote.CloudWorkspaceCoordinator
+import com.example.data.remote.FirestoreSyncRepository
+import com.example.data.remote.FocusFlowPlatformBridge
+import com.example.data.remote.OperationType
+import com.example.data.remote.handleFirestoreError
 import com.example.domain.BlockPolicy
 import com.example.domain.EarnedBreakCalculator
 import com.example.domain.SessionClock
 import com.example.domain.StudyCalendarEngine
 import com.example.domain.StudyPlanParser
 import com.example.domain.StudyStatsCalculator
-import com.example.domain.YouTubeUiClassifier
 import com.example.model.ActiveShieldAlert
 import com.example.model.AiProviderProfile
 import com.example.model.AppCategory
@@ -50,26 +60,24 @@ import com.example.model.StudyQuote
 import com.example.model.StudyStats
 import com.example.model.SubjectPlan
 import com.example.model.TaskOrigin
+import com.example.model.TasksSubTab
 import com.example.model.WidgetPresetTask
-import com.example.nativebridge.AppLauncherHelper
-import com.example.nativebridge.FocusFlowWidgetProvider
-import com.example.nativebridge.FocusTimerService
 import com.example.nativebridge.LanPeerInfo
-import com.example.nativebridge.LanSyncManager
-import com.example.nativebridge.MicFocusWidgetProvider
-import com.example.nativebridge.ShieldOverlayManager
 import com.example.nativebridge.ShieldPolicySnapshot
 import com.example.nativebridge.ShieldStateBridge
-import com.example.nativebridge.StudyCalendarWidgetProvider
-import com.example.nativebridge.UsageStatsHelper
-import com.example.nativebridge.VoiceInputManager
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -121,7 +129,14 @@ data class FocusFlowUiState(
     val lanPeers: List<LanPeerInfo> = emptyList(),
     val lanSyncMessage: String? = null,
     val lanSyncBusy: Boolean = false,
-    val toastMessage: String? = null
+    val toastMessage: String? = null,
+    val tasksSubTab: TasksSubTab = TasksSubTab.TODAY,
+    val dailyTodoBusy: Boolean = false,
+    val triggerTodayDictate: Boolean = false,
+    val userEmail: String? = null,
+    val userDisplayName: String? = null,
+    val cloudSyncState: CloudSyncUiState<CloudSyncSummary> = CloudSyncUiState.Loading,
+    val cloudSyncBusy: Boolean = false
 ) {
     val currentQuote: StudyQuote
         get() = SeedData.STUDY_QUOTES[quoteIndex % SeedData.STUDY_QUOTES.size]
@@ -139,20 +154,25 @@ data class FocusFlowUiState(
         get() = providers.find { it.id == settings.activeProviderId }
 }
 
-class FocusFlowViewModel(application: Application) : AndroidViewModel(application) {
+class FocusFlowViewModel(
+    private val dao: FocusFlowDao,
+    private val repository: FocusFlowRepository,
+    private val firestoreRepository: FirestoreSyncRepository,
+    private val platformBridge: FocusFlowPlatformBridge,
+    private val currentUserId: String,
+    private val userEmail: String?,
+    private val userDisplayName: String?
+) : ViewModel() {
 
-    private val db = FocusFlowDatabase.getInstance(application)
-    private val settingsStore = SettingsDataStore(application)
-    private val repository = FocusFlowRepository(db.dao(), settingsStore)
     private val aiService = StudyAiService()
-    private val voiceManager = VoiceInputManager(application)
-    private val lanSyncManager = LanSyncManager(application, viewModelScope)
+    private val cloudCoordinator = CloudWorkspaceCoordinator(dao, repository, firestoreRepository)
+    private var cloudSyncJob: Job? = null
 
     private val _route = MutableStateFlow<FocusRoute>(FocusRoute.Tab(TopTab.HOME))
     private val _backStack = MutableStateFlow<List<FocusRoute>>(emptyList())
     private val _nowMs = MutableStateFlow(System.currentTimeMillis())
     private val _quoteIndex = MutableStateFlow(0)
-    private val _permissions = MutableStateFlow(ShieldStateBridge.checkPermissions(application))
+    private val _permissions = MutableStateFlow(platformBridge.checkPermissions())
     private val _guardBanner = MutableStateFlow<String?>(null)
     private val _snapGptBanner = MutableStateFlow<String?>(null)
     private val _voiceListening = MutableStateFlow(false)
@@ -167,7 +187,25 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private val _lanPeers = MutableStateFlow<List<LanPeerInfo>>(emptyList())
     private val _lanMsg = MutableStateFlow<String?>(null)
     private val _lanBusy = MutableStateFlow(false)
+    private val _cloudSyncBusy = MutableStateFlow(false)
     private val _toast = MutableStateFlow<String?>(null)
+    private val _tasksSubTab = MutableStateFlow(TasksSubTab.TODAY)
+    private val _dailyTodoBusy = MutableStateFlow(false)
+    private val _triggerTodayDictate = MutableStateFlow(false)
+
+    private val cloudSummaryFlow = cloudCoordinator.observeCloudSummary(currentUserId)
+        .map<CloudSyncSummary, CloudSyncUiState<CloudSyncSummary>> { summary ->
+            CloudSyncUiState.Success(summary)
+        }
+        .catch { e ->
+            if (e is CancellationException) {
+                val rootCause = e.cause as? FirebaseFirestoreException ?: e
+                handleFirestoreError(rootCause, OperationType.LIST, "users/$currentUserId/studyTasks")
+            } else {
+                val message = handleFirestoreError(e, OperationType.LIST, "users/$currentUserId/studyTasks")
+                emit(CloudSyncUiState.Error(message))
+            }
+        }
 
     private val baseDataFlow = combine(
         repository.settingsFlow,
@@ -216,17 +254,23 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         combine(ShieldStateBridge.activeAlert, _guardBanner, _snapGptBanner, _toast) { a, g, s, t ->
             BannerTransient(a, g, s, t)
         },
-        combine(_voiceListening, _voicePartial, _voiceError, _aiBusy, _aiError) { vl, vp, ve, ab, ae ->
-            VoiceAiTransient(vl, vp, ve, ab, ae)
+        combine(
+            combine(_voiceListening, _voicePartial, _voiceError) { vl, vp, ve -> Triple(vl, vp, ve) },
+            _aiBusy,
+            _aiError,
+            _dailyTodoBusy,
+            _triggerTodayDictate
+        ) { voiceTriple, ab, ae, dtb, ttd ->
+            VoiceAiTransient(voiceTriple.first, voiceTriple.second, voiceTriple.third, ab, ae, dtb, ttd)
         },
-        combine(_aiNotice, _summaryGenId, _summaryError, _providerTestStatus) { an, sg, se, pt ->
-            ExtraAiTransient(an, sg, se, pt)
+        combine(_aiNotice, _summaryGenId, _summaryError, _providerTestStatus, _tasksSubTab) { an, sg, se, pt, tst ->
+            ExtraAiTransient(an, sg, se, pt, tst)
         },
-        combine(_lanPeers, _lanMsg, _lanBusy) { lp, lm, lb ->
-            LanTransient(lp, lm, lb)
+        combine(_lanPeers, _lanMsg, _lanBusy, cloudSummaryFlow, _cloudSyncBusy) { lp, lm, lb, cs, cb ->
+            LanAndCloudTransient(lp, lm, lb, cs, cb)
         }
-    ) { nav, banner, voiceAi, extraAi, lan ->
-        AllTransient(nav, banner, voiceAi, extraAi, lan)
+    ) { nav, banner, voiceAi, extraAi, lanCloud ->
+        AllTransient(nav, banner, voiceAi, extraAi, lanCloud)
     }
 
     val uiState: StateFlow<FocusFlowUiState> = combine(
@@ -303,20 +347,58 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             lanPeers = tr.lan.peers,
             lanSyncMessage = tr.lan.message,
             lanSyncBusy = tr.lan.busy,
-            toastMessage = tr.banner.toast
+            toastMessage = tr.banner.toast,
+            tasksSubTab = tr.extraAi.tasksSubTab,
+            dailyTodoBusy = tr.voiceAi.dailyTodoBusy,
+            triggerTodayDictate = tr.voiceAi.triggerTodayDictate,
+            userEmail = userEmail,
+            userDisplayName = userDisplayName,
+            cloudSyncState = tr.lan.cloudSyncState,
+            cloudSyncBusy = tr.lan.cloudSyncBusy
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = FocusFlowUiState()
+        initialValue = FocusFlowUiState(userEmail = userEmail, userDisplayName = userDisplayName)
     )
 
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+            syncWorkspaceWithCloud(showSuccessToast = false)
         }
         startClockTicker()
         startLanSyncHost()
+    }
+
+    fun syncWorkspaceWithCloud(showSuccessToast: Boolean = true) {
+        cloudSyncJob?.cancel()
+        cloudSyncJob = viewModelScope.launch {
+            _cloudSyncBusy.value = true
+            try {
+                Firebase.auth.currentUser?.let { user ->
+                    if (user.uid == currentUserId) {
+                        firestoreRepository.ensureUserProfile(user)
+                    }
+                }
+                val result = cloudCoordinator.performBiDirectionalSync(currentUserId)
+                if (result.isSuccess) {
+                    platformBridge.refreshWidgets()
+                    if (showSuccessToast) {
+                        _toast.value = "Synced workspace with Firebase Cloud."
+                    }
+                } else if (showSuccessToast) {
+                    _toast.value = result.exceptionOrNull()?.localizedMessage ?: "Cloud sync failed."
+                }
+            } finally {
+                _cloudSyncBusy.value = false
+            }
+        }
+    }
+
+    fun prepareForSignOut() {
+        cloudSyncJob?.cancel()
+        cloudSyncJob = null
     }
 
     private fun startClockTicker() {
@@ -359,7 +441,6 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 )
 
-                val ctx = getApplication<Application>()
                 if (active != null && time != null) {
                     val notifTitle = if (time.isOnBreak) {
                         "On Break · ${active.label}"
@@ -373,15 +454,15 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         "${SessionClock.formatClock(time.focusElapsedMs)} elapsed"
                     }
-                    FocusTimerService.sync(ctx, true, notifTitle, notifSubtitle)
+                    platformBridge.syncTimerService(true, notifTitle, notifSubtitle)
                 } else {
-                    FocusTimerService.sync(ctx, false, "", "")
+                    platformBridge.syncTimerService(false, "", "")
                 }
 
                 // Fallback UsageStats foreground polling when Accessibility service is off
                 if (active != null && !state.permissionHealth.accessibilityEnabled && state.permissionHealth.usageStatsGranted) {
-                    val fgPkg = UsageStatsHelper.queryRecentForegroundPackage(ctx)
-                    if (fgPkg != null && fgPkg != ctx.packageName && fgPkg !in BlockPolicy.ESSENTIAL_PACKAGES) {
+                    val fgPkg = platformBridge.queryRecentForegroundPackage()
+                    if (fgPkg != null && !BlockPolicy.ESSENTIAL_PACKAGES.contains(fgPkg)) {
                         val label = state.allCatalogApps.find { it.packageName == fgPkg }?.label ?: fgPkg
                         val decision = BlockPolicy.evaluateApp(
                             packageName = fgPkg,
@@ -403,7 +484,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                             if (ShieldStateBridge.appInForeground.value) {
                                 ShieldStateBridge.triggerAlert(alert)
                             } else {
-                                ShieldOverlayManager.showShield(ctx, alert)
+                                platformBridge.showShieldOverlay(alert)
                             }
                         }
                     }
@@ -413,7 +494,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun startLanSyncHost() {
-        lanSyncManager.startHostServer(
+        platformBridge.startLanHost(
+            scope = viewModelScope,
             pairingCodeProvider = { uiState.value.settings.wifiSyncCode },
             snapshotExporter = { repository.exportDatabaseJson() },
             onIncomingSnapshot = { peerName, json ->
@@ -435,14 +517,29 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         super.onCleared()
-        voiceManager.destroy()
-        lanSyncManager.stop()
+        cloudSyncJob?.cancel()
+        platformBridge.release()
     }
 
     // Navigation
     fun selectTopTab(tab: TopTab) {
         _backStack.value = emptyList()
         _route.value = FocusRoute.Tab(tab)
+    }
+
+    fun selectTasksSubTab(subTab: TasksSubTab) {
+        _tasksSubTab.value = subTab
+    }
+
+    fun openTodayTodoScreen(triggerDictation: Boolean = false) {
+        _backStack.value = emptyList()
+        _tasksSubTab.value = TasksSubTab.TODAY
+        _triggerTodayDictate.value = triggerDictation
+        _route.value = FocusRoute.Tab(TopTab.TASKS)
+    }
+
+    fun consumeTodayDictateTrigger() {
+        _triggerTodayDictate.value = false
     }
 
     fun navigateTo(route: FocusRoute) {
@@ -465,7 +562,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun refreshPermissions() {
-        _permissions.value = ShieldStateBridge.checkPermissions(getApplication())
+        _permissions.value = platformBridge.checkPermissions()
     }
 
     fun nextQuote() {
@@ -536,7 +633,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveWidget(widget: DashboardWidgetEntity) {
         viewModelScope.launch {
             repository.saveWidget(widget)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
@@ -551,19 +648,19 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 if (cleaned.isEmpty()) next.remove(savedId) else next[savedId] = cleaned
                 settings.copy(widgetPresetTasks = next)
             }
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
     fun startWidgetSession(widget: DashboardWidgetEntity, launchMinimized: Boolean = false) {
         viewModelScope.launch {
             val sessionId = repository.startSessionFromWidget(widget.id)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
             if (sessionId > 0L) {
+                cloudCoordinator.syncSessionById(currentUserId, sessionId)
                 if (uiState.value.settings.autoLaunchSnapGpt) {
                     val pkg = uiState.value.settings.snapGptPackage
-                    val launched = AppLauncherHelper.launchPackage(getApplication(), pkg)
+                    val launched = platformBridge.launchPackage(pkg)
                     _snapGptBanner.value = if (launched) {
                         "SnapGPT started automatically ($pkg)"
                     } else {
@@ -586,21 +683,21 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     androidWidgetBindings = s.androidWidgetBindings.filterValues { it != id }
                 )
             }
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
     fun moveWidget(id: Long, delta: Int) {
         viewModelScope.launch {
             repository.moveWidget(id, delta)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
     fun resetWidgets() {
         viewModelScope.launch {
             repository.resetDefaultWidgets()
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
             _toast.value = "Default dashboard widgets restored."
         }
     }
@@ -636,20 +733,142 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         title: String,
         subjectId: Long?,
         chapterId: Long?,
-        estimatedMinutes: Int,
-        subtasks: List<String>
+        estimatedMinutes: Int?,
+        subtasks: List<String>,
+        scheduledDateKey: String? = null
     ) {
         viewModelScope.launch {
-            repository.saveStudyTask(existingId, title, subjectId, chapterId, estimatedMinutes, TaskOrigin.MANUAL, subtasks)
+            val savedId = repository.saveStudyTask(
+                existingId = existingId,
+                title = title,
+                subjectId = subjectId,
+                chapterId = chapterId,
+                estimatedMinutes = estimatedMinutes,
+                origin = TaskOrigin.MANUAL,
+                subtaskTitles = subtasks,
+                scheduledDateKey = scheduledDateKey
+            )
+            cloudCoordinator.syncSingleTaskById(currentUserId, savedId)
+            platformBridge.refreshWidgets()
         }
     }
 
     fun toggleStudyTask(task: StudyTaskEntity) {
-        viewModelScope.launch { repository.toggleStudyTaskDone(task) }
+        viewModelScope.launch {
+            repository.toggleStudyTaskDone(task)
+            cloudCoordinator.syncSingleTaskById(currentUserId, task.id)
+            platformBridge.refreshWidgets()
+        }
+    }
+
+    fun updateStudyTaskDuration(task: StudyTaskEntity, newMinutes: Int?) {
+        viewModelScope.launch {
+            repository.updateTaskDuration(task, newMinutes)
+            cloudCoordinator.syncSingleTaskById(currentUserId, task.id)
+            platformBridge.refreshWidgets()
+        }
+    }
+
+    fun dismissCarryoverTask(task: StudyTaskEntity) {
+        viewModelScope.launch {
+            repository.dismissCarryoverTask(task)
+            cloudCoordinator.syncSingleTaskById(currentUserId, task.id)
+            platformBridge.refreshWidgets()
+            _toast.value = "Dismissed leftover reminder."
+        }
+    }
+
+    fun generateAndSaveDailyTodos(
+        rawPlan: String,
+        origin: TaskOrigin = TaskOrigin.AI_VOICE,
+        targetDateKey: String = StudyCalendarEngine.todayDateKey()
+    ) {
+        val clean = rawPlan.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            _dailyTodoBusy.value = true
+            try {
+                val state = uiState.value
+                val extractResult = runCatching {
+                    aiService.extractDailyTodos(
+                        dictatedPlan = clean,
+                        subjects = state.subjects,
+                        chapters = state.chapters,
+                        activeProvider = state.activeProvider,
+                        origin = origin
+                    )
+                }.getOrElse { err ->
+                    if (err is CancellationException) throw err
+                    Log.w(TAG, "Daily to-do AI extraction fallback to offline parser", err)
+                    val localDrafts = StudyPlanParser.parseDailyTodos(
+                        rawPlan = clean,
+                        subjects = state.subjects,
+                        chapters = state.chapters,
+                        origin = origin
+                    )
+                    com.example.model.DailyTodoExtractResult(
+                        tasks = localDrafts,
+                        providerUsed = "Offline parser",
+                        warning = err.localizedMessage
+                    )
+                }
+
+                val drafts = extractResult.tasks.ifEmpty {
+                    StudyPlanParser.parseDailyTodos(
+                        rawPlan = clean,
+                        subjects = state.subjects,
+                        chapters = state.chapters,
+                        origin = origin
+                    )
+                }
+                if (drafts.isEmpty()) {
+                    _toast.value = "Could not detect any to-do items. Try speaking or typing one item."
+                    return@launch
+                }
+
+                val savedIds = repository.saveDailyTodosForDate(drafts, targetDateKey)
+                savedIds.forEach { taskId ->
+                    cloudCoordinator.syncSingleTaskById(currentUserId, taskId)
+                }
+                _tasksSubTab.value = TasksSubTab.TODAY
+                platformBridge.refreshWidgets()
+                _toast.value = "Added ${savedIds.size} item(s) to Today's To-Do (${extractResult.providerUsed})."
+            } finally {
+                _dailyTodoBusy.value = false
+            }
+        }
+    }
+
+    fun startFocusForTodoTask(task: StudyTaskEntity) {
+        val state = uiState.value
+        val subjectPlans = task.subjectId?.let { sId ->
+            val subj = state.subjects.find { it.id == sId } ?: return@let emptyList()
+            val chIds = listOfNotNull(task.chapterId)
+            val chSummary = chIds.mapNotNull { cId -> state.chapters.find { it.id == cId }?.name }.joinToString(", ")
+            listOf(SubjectPlan(sId, subj.name, chIds, chSummary))
+        }.orEmpty()
+
+        val focusMode = if (task.estimatedMinutes != null) FocusMode.TIMED else FocusMode.OPEN_ENDED
+        startStudySession(
+            label = task.title,
+            mode = focusMode,
+            plannedDurationMinutes = task.estimatedMinutes,
+            strictMode = state.settings.strictDefault,
+            rawStudyPlan = task.title,
+            subjectPlans = subjectPlans,
+            draftTasks = emptyList(),
+            selectedStudyTaskIds = listOf(task.id),
+            widgetId = null,
+            launchMinimized = false
+        )
     }
 
     fun deleteStudyTask(taskId: Long) {
-        viewModelScope.launch { repository.deleteStudyTask(taskId) }
+        viewModelScope.launch {
+            repository.deleteStudyTask(taskId)
+            firestoreRepository.deleteStudyTask(currentUserId, taskId)
+            platformBridge.refreshWidgets()
+        }
     }
 
     fun toggleSubtask(subtask: SubtaskEntity) {
@@ -661,7 +880,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _voiceError.value = null
         _voicePartial.value = ""
         _voiceListening.value = true
-        voiceManager.startListening(
+        platformBridge.startVoiceListening(
             preferOffline = uiState.value.settings.voiceOfflineOnly,
             onPartial = { text -> _voicePartial.value = text },
             onFinal = { text ->
@@ -677,7 +896,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun stopVoiceCapture() {
-        voiceManager.stopListening()
+        platformBridge.stopVoiceListening()
         _voiceListening.value = false
     }
 
@@ -755,17 +974,19 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             )
             if (uiState.value.settings.autoLaunchSnapGpt && sessionId > 0L) {
                 val pkg = uiState.value.settings.snapGptPackage
-                val launched = AppLauncherHelper.launchPackage(getApplication(), pkg)
+                val launched = platformBridge.launchPackage(pkg)
                 _snapGptBanner.value = if (launched) {
                     "SnapGPT started automatically ($pkg)"
                 } else {
                     "Auto-launch enabled for $pkg (app not installed on this device)."
                 }
             }
+            if (sessionId > 0L) {
+                cloudCoordinator.syncSessionById(currentUserId, sessionId)
+            }
             _backStack.value = emptyList()
             _route.value = FocusRoute.Tab(if (launchMinimized) TopTab.HOME else TopTab.FOCUS)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
             if (launchMinimized) {
                 _toast.value = "Focus session started right from Home."
             }
@@ -775,8 +996,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleSessionTask(task: SessionTaskEntity) {
         viewModelScope.launch {
             repository.toggleSessionTask(task)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            task.studyTaskId?.let { cloudCoordinator.syncSingleTaskById(currentUserId, it) }
+            platformBridge.refreshWidgets()
         }
     }
 
@@ -784,16 +1005,14 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         val activeId = uiState.value.activeSession?.id ?: return
         viewModelScope.launch {
             repository.addTaskToActiveSession(activeId, title, minutes)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
     fun deleteSessionTask(taskId: Long) {
         viewModelScope.launch {
             repository.deleteSessionTask(taskId)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
@@ -804,8 +1023,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             if (!ok) {
                 _toast.value = "Complete more tasks to earn this break."
             } else {
-                FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-                MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+                platformBridge.refreshWidgets()
             }
         }
     }
@@ -814,8 +1032,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         val activeId = uiState.value.activeSession?.id ?: return
         viewModelScope.launch {
             repository.endBreakEarly(activeId)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
         }
     }
 
@@ -823,8 +1040,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         val activeId = uiState.value.activeSession?.id ?: return
         viewModelScope.launch {
             repository.updateSessionDuration(activeId, newMinutes)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            cloudCoordinator.syncSessionById(currentUserId, activeId)
+            platformBridge.refreshWidgets()
         }
     }
 
@@ -836,8 +1053,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private fun finishSessionAndShowSummary(sessionId: Long, endedAtMs: Long, abandoned: Boolean) {
         viewModelScope.launch {
             repository.completeSession(sessionId, endedAtMs, abandoned)
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
+            cloudCoordinator.syncSessionById(currentUserId, sessionId)
+            platformBridge.refreshWidgets()
             _backStack.value = listOf(FocusRoute.Tab(TopTab.HOME))
             _route.value = FocusRoute.SessionSummary(sessionId)
             if (uiState.value.settings.autoSummaryEnabled) {
@@ -847,12 +1064,16 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateSessionDetails(sessionId: Long, label: String, minutes: Int?) {
-        viewModelScope.launch { repository.updateSessionDetails(sessionId, label, minutes) }
+        viewModelScope.launch {
+            repository.updateSessionDetails(sessionId, label, minutes)
+            cloudCoordinator.syncSessionById(currentUserId, sessionId)
+        }
     }
 
     fun deleteSession(sessionId: Long) {
         viewModelScope.launch {
             repository.deleteSession(sessionId)
+            firestoreRepository.deleteFocusSession(currentUserId, sessionId)
             navigateBack()
         }
     }
@@ -950,7 +1171,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 )
             } else {
-                val opened = AppLauncherHelper.openYoutube(getApplication(), shorts = true)
+                val opened = platformBridge.openYoutube(shorts = true)
                 _guardBanner.value = if (opened) {
                     "Opened YouTube Shorts (currently allowed)."
                 } else {
@@ -981,9 +1202,9 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             )
         } else {
             val opened = if (packageName == BlockPolicy.YOUTUBE_PACKAGE) {
-                AppLauncherHelper.openYoutube(getApplication(), shorts = false)
+                platformBridge.openYoutube(shorts = false)
             } else {
-                AppLauncherHelper.launchPackage(getApplication(), packageName)
+                platformBridge.launchPackage(packageName)
             }
             _guardBanner.value = if (opened) {
                 "Launched $label (currently allowed)."
@@ -1003,7 +1224,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             val app = uiState.value.allCatalogApps.find { it.packageName == packageName }
             repository.toggleBlockedApp(packageName, app?.label ?: packageName, app?.category ?: AppCategory.CUSTOM, block = false)
             ShieldStateBridge.clearAlert()
-            ShieldOverlayManager.dismissOverlay(getApplication())
+            platformBridge.dismissShieldOverlay()
         }
     }
 
@@ -1028,7 +1249,10 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        viewModelScope.launch { repository.updateSettings(transform) }
+        viewModelScope.launch {
+            repository.updateSettings(transform)
+            firestoreRepository.upsertPreferences(currentUserId, repository.getSettingsOnce())
+        }
     }
 
     // AI Providers
@@ -1104,9 +1328,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearAllStudyData() {
         viewModelScope.launch {
             repository.clearAllStudyData()
-            StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
-            MicFocusWidgetProvider.refreshAllWidgets(getApplication())
-            FocusFlowWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshWidgets()
             _toast.value = "Study data cleared. Default workspace restored."
         }
     }
@@ -1121,7 +1343,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             _lanBusy.value = true
             _lanMsg.value = "Scanning local Wi-Fi network..."
             try {
-                val peers = lanSyncManager.discoverPeers(uiState.value.settings.wifiSyncCode)
+                val peers = platformBridge.discoverLanPeers(uiState.value.settings.wifiSyncCode)
                 _lanPeers.value = peers
                 _lanMsg.value = if (peers.isEmpty()) {
                     "No FocusFlow peers responded for code ${uiState.value.settings.wifiSyncCode}. Ensure both devices share the same Wi-Fi and code."
@@ -1142,7 +1364,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             _lanMsg.value = "Syncing with ${peer.deviceName}..."
             try {
                 val localJson = repository.exportDatabaseJson()
-                val (peerName, remoteJson) = lanSyncManager.syncWithPeer(
+                val (peerName, remoteJson) = platformBridge.syncWithLanPeer(
                     hostAddress = peer.hostAddress,
                     port = peer.tcpPort,
                     pairingCode = uiState.value.settings.wifiSyncCode,
@@ -1191,9 +1413,11 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     if (matching.isNotEmpty()) {
                         val daysOffset = if (lower.contains("next week")) 7 else 1
                         matching.forEach { ev ->
-                            repository.updateCalendarEvent(StudyCalendarEngine.rescheduleEvent(ev, daysOffset))
+                            val updated = StudyCalendarEngine.rescheduleEvent(ev, daysOffset)
+                            repository.updateCalendarEvent(updated)
+                            firestoreRepository.upsertCalendarEvent(currentUserId, updated)
                         }
-                        StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                        platformBridge.refreshCalendarWidgets()
                         _toast.value = "Rescheduled ${matching.size} event(s) forward by $daysOffset day(s)."
                         return@launch
                     }
@@ -1211,6 +1435,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     protectedToDelete.forEach { ev ->
                         repository.deleteCalendarEvent(ev.id)
+                        firestoreRepository.deleteCalendarEvent(currentUserId, ev.id)
                         existingEvents.remove(ev)
                     }
 
@@ -1241,13 +1466,17 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                             } else null
                         }
                     if (newHolidayMarkers.isNotEmpty()) {
-                        repository.insertCalendarEvents(newHolidayMarkers)
-                        existingEvents.addAll(newHolidayMarkers)
+                        newHolidayMarkers.forEach { marker ->
+                            val id = dao.insertCalendarEvent(marker)
+                            val saved = marker.copy(id = id)
+                            existingEvents.add(saved)
+                            firestoreRepository.upsertCalendarEvent(currentUserId, saved)
+                        }
                     }
                 }
 
                 if (scheduleIntent.isOffDayOnlyCommand) {
-                    StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                    platformBridge.refreshCalendarWidgets()
                     _toast.value = "Removed School & PW protection for ${scheduleIntent.offDateKeys.size} holiday/off day(s)."
                     return@launch
                 }
@@ -1297,6 +1526,7 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 val goalId = repository.insertStudyGoal(goal)
                 val goalWithId = goal.copy(id = goalId)
+                firestoreRepository.upsertStudyGoal(currentUserId, goalWithId)
 
                 val generatedEvents = StudyCalendarEngine.distributeGoal(
                     goal = goalWithId,
@@ -1304,8 +1534,11 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                     existingEvents = existingEvents,
                     declaredOffDateKeys = scheduleIntent.offDateKeys
                 )
-                repository.insertCalendarEvents(generatedEvents)
-                StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                generatedEvents.forEach { ev ->
+                    val insertedId = dao.insertCalendarEvent(ev)
+                    firestoreRepository.upsertCalendarEvent(currentUserId, ev.copy(id = insertedId))
+                }
+                platformBridge.refreshCalendarWidgets()
                 val studyCount = generatedEvents.count { it.eventType == StudyCalendarEngine.EVENT_TYPE_STUDY }
                 val offNote = if (scheduleIntent.offDateKeys.isNotEmpty()) {
                     " (${scheduleIntent.offDateKeys.size} holiday protection(s) cleared)"
@@ -1328,34 +1561,35 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
             }
             if (existingHoliday != null) {
                 repository.deleteCalendarEvent(existingHoliday.id)
+                firestoreRepository.deleteCalendarEvent(currentUserId, existingHoliday.id)
                 _toast.value = "Restored normal School & PW schedule for this date."
             } else {
-                // Remove any persisted protection events on this date and add HOLIDAY marker
                 uiState.value.calendarEvents
                     .filter {
                         (it.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS ||
                             it.eventType == StudyCalendarEngine.EVENT_TYPE_SCHOOL_CLASS) &&
                             it.startDateTime in dayStart until dayEnd
                     }
-                    .forEach { repository.deleteCalendarEvent(it.id) }
+                    .forEach {
+                        repository.deleteCalendarEvent(it.id)
+                        firestoreRepository.deleteCalendarEvent(currentUserId, it.id)
+                    }
 
-                repository.insertCalendarEvents(
-                    listOf(
-                        CalendarEventEntity(
-                            title = "Declared Off Day / Holiday",
-                            description = "School & PW protection turned off manually",
-                            eventType = StudyCalendarEngine.EVENT_TYPE_HOLIDAY,
-                            startDateTime = dayStart,
-                            endDateTime = dayEnd - 1L,
-                            durationMinutes = 24 * 60,
-                            isRecurring = false,
-                            priority = 19
-                        )
-                    )
+                val holiday = CalendarEventEntity(
+                    title = "Declared Off Day / Holiday",
+                    description = "School & PW protection turned off manually",
+                    eventType = StudyCalendarEngine.EVENT_TYPE_HOLIDAY,
+                    startDateTime = dayStart,
+                    endDateTime = dayEnd - 1L,
+                    durationMinutes = 24 * 60,
+                    isRecurring = false,
+                    priority = 19
                 )
+                val insertedId = dao.insertCalendarEvent(holiday)
+                firestoreRepository.upsertCalendarEvent(currentUserId, holiday.copy(id = insertedId))
                 _toast.value = "Marked as Off Day — School & PW protection removed."
             }
-            StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+            platformBridge.refreshCalendarWidgets()
         }
     }
 
@@ -1363,7 +1597,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             if (id > 0L) {
                 repository.deleteCalendarEvent(id)
-                StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+                firestoreRepository.deleteCalendarEvent(currentUserId, id)
+                platformBridge.refreshCalendarWidgets()
                 _toast.value = "Calendar event deleted."
             }
         }
@@ -1373,7 +1608,8 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val updated = StudyCalendarEngine.rescheduleEvent(event, daysOffset = 1)
             repository.updateCalendarEvent(updated)
-            StudyCalendarWidgetProvider.refreshAllWidgets(getApplication())
+            firestoreRepository.upsertCalendarEvent(currentUserId, updated)
+            platformBridge.refreshCalendarWidgets()
             _toast.value = "Event rescheduled to tomorrow."
         }
     }
@@ -1399,6 +1635,31 @@ class FocusFlowViewModel(application: Application) : AndroidViewModel(applicatio
                 selectedStudyTaskIds = emptyList(),
                 launchMinimized = false
             )
+        }
+    }
+
+    companion object {
+        fun factory(
+            application: Application,
+            firestore: FirebaseFirestore,
+            currentUserId: String,
+            userEmail: String?,
+            userDisplayName: String?
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val db = FocusFlowDatabase.getInstance(application)
+                val dao = db.dao()
+                val settingsStore = SettingsDataStore(application)
+                FocusFlowViewModel(
+                    dao = dao,
+                    repository = FocusFlowRepository(dao, settingsStore),
+                    firestoreRepository = FirestoreSyncRepository(firestore),
+                    platformBridge = FocusFlowPlatformBridge(application),
+                    currentUserId = currentUserId,
+                    userEmail = userEmail,
+                    userDisplayName = userDisplayName
+                )
+            }
         }
     }
 }
@@ -1455,20 +1716,25 @@ private data class VoiceAiTransient(
     val partial: String,
     val error: String?,
     val aiBusy: Boolean,
-    val aiError: String?
+    val aiError: String?,
+    val dailyTodoBusy: Boolean,
+    val triggerTodayDictate: Boolean
 )
 
 private data class ExtraAiTransient(
     val aiNotice: String?,
     val summaryGenId: Long?,
     val summaryError: String?,
-    val providerTestStatus: String?
+    val providerTestStatus: String?,
+    val tasksSubTab: TasksSubTab
 )
 
-private data class LanTransient(
+private data class LanAndCloudTransient(
     val peers: List<LanPeerInfo>,
     val message: String?,
-    val busy: Boolean
+    val busy: Boolean,
+    val cloudSyncState: CloudSyncUiState<CloudSyncSummary>,
+    val cloudSyncBusy: Boolean
 )
 
 private data class AllTransient(
@@ -1476,5 +1742,5 @@ private data class AllTransient(
     val banner: BannerTransient,
     val voiceAi: VoiceAiTransient,
     val extraAi: ExtraAiTransient,
-    val lan: LanTransient
+    val lan: LanAndCloudTransient
 )

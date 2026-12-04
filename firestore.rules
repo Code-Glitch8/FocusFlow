@@ -1,0 +1,267 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    // --- Schema Validation Helpers ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('lastSyncedAt' in data) || isValidTimestamp(data.lastSyncedAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyTask(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.subjectName is string && data.subjectName.size() <= 80 &&
+             (!('estimatedMinutes' in data) || (data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 600)) &&
+             (!('scheduledDateKey' in data) || (data.scheduledDateKey is string && data.scheduledDateKey.size() <= 10)) &&
+             (!('carryoverDismissed' in data) || data.carryoverDismissed is bool) &&
+             data.status in ['PENDING', 'DONE'] &&
+             data.origin in ['MANUAL', 'AI_TEXT', 'AI_VOICE'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFocusSession(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+             data.mode in ['TIMED', 'OPEN_ENDED'] &&
+             data.status in ['ACTIVE', 'COMPLETED', 'ABANDONED'] &&
+             (!('plannedDurationMinutes' in data) || (data.plannedDurationMinutes is int && data.plannedDurationMinutes >= 1 && data.plannedDurationMinutes <= 720)) &&
+             data.startedAtMs is int && data.startedAtMs >= 0 &&
+             (!('endedAtMs' in data) || (data.endedAtMs is int && data.endedAtMs >= data.startedAtMs)) &&
+             data.breakMsCompleted is int && data.breakMsCompleted >= 0 &&
+             data.strictMode is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCalendarEvent(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.eventType in ['STUDY', 'PW_CLASS', 'SCHOOL_CLASS', 'HOLIDAY', 'REVISION', 'BREAK', 'OTHER'] &&
+             data.startDateTime is int && data.startDateTime >= 0 &&
+             data.endDateTime is int && data.endDateTime >= data.startDateTime &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 1440 &&
+             data.status in ['PENDING', 'COMPLETED', 'RESCHEDULED', 'CANCELLED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyGoal(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.totalTarget is int && data.totalTarget >= 1 && data.totalTarget <= 100000 &&
+             data.completedTarget is int && data.completedTarget >= 0 && data.completedTarget <= 100000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+             data.startDate is int && data.startDate >= 0 &&
+             data.endDate is int && data.endDate >= data.startDate &&
+             data.dailyTarget is int && data.dailyTarget >= 1 && data.dailyTarget <= 10000 &&
+             data.estimatedTotalMinutes is int && data.estimatedTotalMinutes >= 1 && data.estimatedTotalMinutes <= 100000 &&
+             data.status in ['ACTIVE', 'COMPLETED', 'ARCHIVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPreferences(data) {
+      return data.themeMode in ['DARK', 'LIGHT', 'SYSTEM'] &&
+             data.strictDefault is bool &&
+             data.assistantBubbleEnabled is bool &&
+             data.autoSummaryEnabled is bool &&
+             data.voiceOfflineOnly is bool &&
+             data.blockYoutubeShorts in ['OFF', 'DURING_SESSIONS', 'ALWAYS'] &&
+             data.wifiSyncCode is string && data.wifiSyncCode.size() >= 1 && data.wifiSyncCode.size() <= 32 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'lastSyncedAt', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action: Update profile details or record sync timestamp
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'lastSyncedAt', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subcollection: studyTasks
+      match /studyTasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         incoming().keys().hasAll(['localId', 'title', 'subjectName', 'status', 'origin', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'title', 'subjectName', 'estimatedMinutes', 'scheduledDateKey', 'carryoverDismissed', 'status', 'origin', 'createdAt', 'updatedAt']) &&
+                         isValidStudyTask(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidStudyTask(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action: Toggle completion status
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                           // Action: Dismiss carryover warning
+                           incoming().diff(existing()).affectedKeys().hasOnly(['carryoverDismissed', 'updatedAt']) ||
+                           // Action: Edit task details, optional duration, or full sync
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subjectName', 'estimatedMinutes', 'scheduledDateKey', 'carryoverDismissed', 'status', 'origin', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      // Subcollection: focusSessions
+      match /focusSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll(['localId', 'label', 'mode', 'status', 'startedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
+                         isValidFocusSession(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidFocusSession(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().startedAtMs == existing().startedAtMs &&
+                         // Terminal status locking: once COMPLETED or ABANDONED, status cannot transition back to ACTIVE
+                         (existing().status == 'ACTIVE' || incoming().status == existing().status) && (
+                           // Action: Complete or update active timer session
+                           (existing().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'mode', 'status', 'plannedDurationMinutes', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'updatedAt'])) ||
+                           // Action: Edit summary details on finished session without changing status
+                           (existing().status in ['COMPLETED', 'ABANDONED'] && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'plannedDurationMinutes', 'breakMsCompleted', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+
+      // Subcollection: calendarEvents
+      match /calendarEvents/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(eventId) &&
+                         incoming().keys().hasAll(['localId', 'title', 'description', 'eventType', 'startDateTime', 'endDateTime', 'durationMinutes', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'title', 'description', 'eventType', 'startDateTime', 'endDateTime', 'durationMinutes', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidCalendarEvent(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(eventId) &&
+                         isValidCalendarEvent(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action: Reschedule or update status
+                           incoming().diff(existing()).affectedKeys().hasOnly(['startDateTime', 'endDateTime', 'durationMinutes', 'status', 'updatedAt']) ||
+                           // Action: Edit calendar event fields
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'eventType', 'startDateTime', 'endDateTime', 'durationMinutes', 'status', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+
+      // Subcollection: studyGoals
+      match /studyGoals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().keys().hasAll(['localId', 'title', 'totalTarget', 'completedTarget', 'unit', 'startDate', 'endDate', 'dailyTarget', 'estimatedTotalMinutes', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'title', 'totalTarget', 'completedTarget', 'unit', 'startDate', 'endDate', 'dailyTarget', 'estimatedTotalMinutes', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidStudyGoal(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         isValidStudyGoal(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (existing().status == 'ACTIVE' || incoming().status == existing().status) && (
+                           // Action: Progress increment or status update
+                           incoming().diff(existing()).affectedKeys().hasOnly(['completedTarget', 'status', 'updatedAt']) ||
+                           // Action: Full goal sync
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'totalTarget', 'completedTarget', 'unit', 'startDate', 'endDate', 'dailyTarget', 'estimatedTotalMinutes', 'status', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // Subcollection: preferences
+      match /preferences/{prefId} {
+        allow get: if isOwner(userId) && isValidId(prefId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(prefId) &&
+                         incoming().keys().hasAll(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'wifiSyncCode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'wifiSyncCode', 'createdAt', 'updatedAt']) &&
+                         isValidPreferences(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(prefId) &&
+                         isValidPreferences(incoming()) &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action: Update workspace preference flags
+                           incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'wifiSyncCode', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(prefId);
+      }
+    }
+  }
+}

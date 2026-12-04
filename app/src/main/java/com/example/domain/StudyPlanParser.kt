@@ -2,6 +2,7 @@ package com.example.domain
 
 import com.example.data.local.ChapterEntity
 import com.example.data.local.SubjectEntity
+import com.example.model.DailyTodoDraft
 import com.example.model.DraftStudyTask
 import com.example.model.SubjectPlan
 import com.example.model.SubtaskDraft
@@ -23,9 +24,10 @@ object StudyPlanParser {
 
     private val HOURS_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b""", RegexOption.IGNORE_CASE)
     private val MINS_REGEX = Regex("""(\d+)\s*(?:minutes?|mins?|min)\b""", RegexOption.IGNORE_CASE)
-    private val QUESTIONS_REGEX = Regex("""(\d+)\s*(?:questions?|qs?|problems?|mcqs?|numericals?|sums?|exercises?)\b""", RegexOption.IGNORE_CASE)
+    private val QUESTIONS_REGEX = Regex("""(\d+)\s*(?:(?!hours?|hrs?|hr|minutes?|mins?|min|days?|weeks?|months?|pages?|pgs?)[a-z]+\s+)?(?:questions?|qs?|problems?|mcqs?|numericals?|sums?|exercises?|pyqs?)\b""", RegexOption.IGNORE_CASE)
     private val PAGES_REGEX = Regex("""(\d+)\s*(?:pages?|pgs?)\b""", RegexOption.IGNORE_CASE)
-    private val SPLIT_REGEX = Regex("""\s*(?:\n+|;|(?<=.)\.\s+|\band\s+(?=(?:i\s+am|i'm|also|then|do(?:ing)?|solv(?:e|ing)|revis(?:e|ing)|review(?:ing)?|read(?:ing)?|practic(?:e|ing)|study(?:ing)?|finish(?:ing)?|complet(?:e|ing)|work(?:ing)?)\b)|\bthen\s+)\s*""", RegexOption.IGNORE_CASE)
+    private val SPLIT_REGEX = Regex("""\s*(?:\n+|;|(?<=.)\.\s+|\band\s+(?=(?:i\s+am|i'm|also|then|do(?:ing)?|solv(?:e|ing)|revis(?:e|ing)|review(?:ing)?|read(?:ing)?|practic(?:e|ing)|study(?:ing)?|finish(?:ing)?|complet(?:e|ing)|work(?:ing)?|pack|buy|call|email|clean|write|prepare|watch|check|make)\b)|\bthen\s+)\s*""", RegexOption.IGNORE_CASE)
+    private val DAILY_COMMA_SPLIT_REGEX = Regex("""\s*,\s*(?=[a-zA-Z0-9])""")
     private val CLEAN_PREFIX_REGEX = Regex("""^(?:i\s+am\s+|i'm\s+|i\s+need\s+to\s+|need\s+to\s+|want\s+to\s+|going\s+to\s+|also\s+|then\s+|and\s+)+""", RegexOption.IGNORE_CASE)
 
     fun parseLocal(
@@ -71,6 +73,67 @@ object StudyPlanParser {
                     subtasks = subtasks,
                     origin = origin,
                     dedupeKey = dedupeKey
+                )
+            )
+        }
+
+        return results
+    }
+
+    /**
+     * Parses daily to-dos where estimated time is OPTIONAL:
+     * Only populates estimatedMinutes when an explicit duration or countable study workload
+     * (e.g., "30 minutes", "40 PYQs", "12 pages") is spoken; leaves casual tasks untimed (null).
+     */
+    fun parseDailyTodos(
+        rawPlan: String,
+        subjects: List<SubjectEntity>,
+        chapters: List<ChapterEntity>,
+        origin: TaskOrigin = TaskOrigin.AI_VOICE
+    ): List<DailyTodoDraft> {
+        val trimmed = rawPlan.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val clauses = trimmed.split(SPLIT_REGEX)
+            .flatMap { part ->
+                if (part.contains(',') && !part.lowercase().contains("work, energy")) {
+                    part.split(DAILY_COMMA_SPLIT_REGEX)
+                } else {
+                    listOf(part)
+                }
+            }
+            .map { it.trim().trimEnd('.', ',', ';') }
+            .filter { it.length >= 2 }
+            .ifEmpty { listOf(trimmed) }
+
+        val seenKeys = hashSetOf<String>()
+        val results = mutableListOf<DailyTodoDraft>()
+
+        for (clause in clauses) {
+            val cleaned = cleanTitle(clause)
+            if (cleaned.length < 2) continue
+
+            val matchedSubject = matchSubject(clause, emptyList(), subjects)
+            val matchedChapter = matchChapter(clause, matchedSubject?.id, emptyList(), chapters)
+            val effectiveSubjectId = matchedChapter?.subjectId ?: matchedSubject?.id
+
+            val hasWorkloadEstimate = hasExplicitDuration(clause) ||
+                QUESTIONS_REGEX.containsMatchIn(clause) ||
+                PAGES_REGEX.containsMatchIn(clause)
+            val optionalMinutes = if (hasWorkloadEstimate) estimateMinutes(clause) else null
+
+            val dedupeKey = "${matchedChapter?.id ?: 0}|${cleaned.lowercase()}"
+            if (!seenKeys.add(dedupeKey)) continue
+
+            results.add(
+                DailyTodoDraft(
+                    id = UUID.randomUUID().toString(),
+                    title = cleaned.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() },
+                    estimatedMinutes = optionalMinutes,
+                    subjectId = effectiveSubjectId,
+                    chapterId = matchedChapter?.id,
+                    subtasks = emptyList(),
+                    origin = origin
                 )
             )
         }

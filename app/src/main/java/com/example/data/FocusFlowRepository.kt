@@ -22,9 +22,11 @@ import com.example.data.local.SubjectEntity
 import com.example.data.local.SubtaskEntity
 import com.example.domain.EarnedBreakCalculator
 import com.example.domain.SessionClock
+import com.example.domain.StudyCalendarEngine
 import com.example.model.AiProviderProfile
 import com.example.model.AppCategory
 import com.example.model.AppSettings
+import com.example.model.DailyTodoDraft
 import com.example.model.DraftStudyTask
 import com.example.model.FocusMode
 import com.example.model.ProgressRange
@@ -73,6 +75,8 @@ class FocusFlowRepository(
 
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
     val providersFlow: Flow<List<AiProviderProfile>> = settingsStore.providersFlow
+
+    suspend fun getSettingsOnce(): AppSettings = settingsStore.getSettingsOnce()
 
     suspend fun insertStudyGoal(goal: StudyGoalEntity): Long = withContext(Dispatchers.IO) {
         dao.insertStudyGoal(goal)
@@ -202,33 +206,44 @@ class FocusFlowRepository(
         title: String,
         subjectId: Long?,
         chapterId: Long?,
-        estimatedMinutes: Int,
+        estimatedMinutes: Int?,
         origin: TaskOrigin = TaskOrigin.MANUAL,
-        subtaskTitles: List<String> = emptyList()
+        subtaskTitles: List<String> = emptyList(),
+        scheduledDateKey: String? = null
     ): Long {
         val clean = title.trim()
         if (clean.isEmpty()) return -1L
+        val clampedMins = estimatedMinutes?.coerceIn(5, 360)
         val taskId = if (existingId != null && existingId > 0L) {
             val current = dao.getStudyTasksOnce().find { it.id == existingId }
+            val resolvedDate = scheduledDateKey?.takeIf { it.isNotBlank() }
+                ?: current?.effectiveDateKey()
+                ?: StudyCalendarEngine.todayDateKey()
             val updated = (current ?: StudyTaskEntity(id = existingId, title = clean)).copy(
                 title = clean,
                 subjectId = subjectId,
                 chapterId = chapterId,
-                estimatedMinutes = estimatedMinutes.coerceIn(5, 360)
+                estimatedMinutes = clampedMins,
+                scheduledDateKey = resolvedDate
             )
             dao.updateStudyTask(updated)
             dao.deleteSubtasksForTask(existingId)
             existingId
         } else {
+            val now = System.currentTimeMillis()
+            val resolvedDate = scheduledDateKey?.takeIf { it.isNotBlank() }
+                ?: StudyCalendarEngine.dateKey(now)
             dao.insertStudyTask(
                 StudyTaskEntity(
                     title = clean,
                     subjectId = subjectId,
                     chapterId = chapterId,
-                    estimatedMinutes = estimatedMinutes.coerceIn(5, 360),
+                    estimatedMinutes = clampedMins,
+                    scheduledDateKey = resolvedDate,
+                    carryoverDismissed = false,
                     status = TaskStatus.PENDING,
                     origin = origin,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = now
                 )
             )
         }
@@ -243,11 +258,65 @@ class FocusFlowRepository(
         return taskId
     }
 
+    suspend fun saveDailyTodosForDate(
+        drafts: List<DailyTodoDraft>,
+        dateKey: String = StudyCalendarEngine.todayDateKey()
+    ): List<Long> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        drafts.mapNotNull { draft ->
+            val clean = draft.title.trim()
+            if (clean.isEmpty()) return@mapNotNull null
+            val insertedId = dao.insertStudyTask(
+                StudyTaskEntity(
+                    title = clean,
+                    subjectId = draft.subjectId,
+                    chapterId = draft.chapterId,
+                    estimatedMinutes = draft.estimatedMinutes?.coerceIn(5, 360),
+                    scheduledDateKey = dateKey,
+                    carryoverDismissed = false,
+                    status = TaskStatus.PENDING,
+                    origin = draft.origin,
+                    createdAt = now
+                )
+            )
+            val cleanSubs = draft.subtasks.map { it.title.trim() }.filter { it.isNotEmpty() }
+            if (cleanSubs.isNotEmpty()) {
+                dao.insertSubtasks(
+                    cleanSubs.mapIndexed { idx, sTitle ->
+                        SubtaskEntity(taskId = insertedId, title = sTitle, done = false, sortOrder = idx)
+                    }
+                )
+            }
+            insertedId
+        }
+    }
+
+    suspend fun updateTaskDuration(task: StudyTaskEntity, newMinutes: Int?) {
+        val normalizedDate = task.effectiveDateKey()
+        dao.updateStudyTask(
+            task.copy(
+                estimatedMinutes = newMinutes?.coerceIn(5, 360),
+                scheduledDateKey = normalizedDate
+            )
+        )
+    }
+
+    suspend fun dismissCarryoverTask(task: StudyTaskEntity) {
+        val normalizedDate = task.effectiveDateKey()
+        dao.updateStudyTask(
+            task.copy(
+                carryoverDismissed = true,
+                scheduledDateKey = normalizedDate
+            )
+        )
+    }
+
     suspend fun toggleStudyTaskDone(task: StudyTaskEntity) {
         val nextStatus = if (task.status == TaskStatus.DONE) TaskStatus.PENDING else TaskStatus.DONE
         dao.updateStudyTask(
             task.copy(
                 status = nextStatus,
+                scheduledDateKey = task.effectiveDateKey(),
                 completedAt = if (nextStatus == TaskStatus.DONE) System.currentTimeMillis() else null
             )
         )
@@ -392,7 +461,7 @@ class FocusFlowRepository(
                     title = st.title,
                     subjectId = st.subjectId,
                     chapterId = st.chapterId,
-                    estimatedMinutes = st.estimatedMinutes,
+                    estimatedMinutes = st.estimatedMinutes ?: 25,
                     completed = false,
                     sortOrder = order++
                 )
@@ -406,6 +475,8 @@ class FocusFlowRepository(
                     subjectId = draft.subjectId,
                     chapterId = draft.chapterId,
                     estimatedMinutes = draft.estimatedMinutes,
+                    scheduledDateKey = StudyCalendarEngine.dateKey(now),
+                    carryoverDismissed = false,
                     status = TaskStatus.PENDING,
                     origin = draft.origin,
                     createdAt = now
@@ -518,6 +589,8 @@ class FocusFlowRepository(
                 subjectId = subjectId,
                 chapterId = chapterId,
                 estimatedMinutes = minutes.coerceIn(5, 240),
+                scheduledDateKey = StudyCalendarEngine.todayDateKey(),
+                carryoverDismissed = false,
                 status = TaskStatus.PENDING,
                 origin = TaskOrigin.MANUAL
             )
@@ -735,7 +808,10 @@ class FocusFlowRepository(
                 dao.getStudyTasksOnce().forEach { t ->
                     put(JSONObject().apply {
                         put("id", t.id); put("title", t.title); put("subjectId", t.subjectId ?: JSONObject.NULL)
-                        put("chapterId", t.chapterId ?: JSONObject.NULL); put("estimatedMinutes", t.estimatedMinutes)
+                        put("chapterId", t.chapterId ?: JSONObject.NULL)
+                        put("estimatedMinutes", t.estimatedMinutes ?: JSONObject.NULL)
+                        put("scheduledDateKey", t.scheduledDateKey)
+                        put("carryoverDismissed", t.carryoverDismissed)
                         put("status", t.status.name); put("origin", t.origin.name)
                         put("createdAt", t.createdAt); put("completedAt", t.completedAt ?: JSONObject.NULL)
                     })
@@ -901,7 +977,9 @@ class FocusFlowRepository(
                     title = o.getString("title"),
                     subjectId = o.optLongOrNull("subjectId"),
                     chapterId = o.optLongOrNull("chapterId"),
-                    estimatedMinutes = o.optInt("estimatedMinutes", 25),
+                    estimatedMinutes = o.optIntOrNull("estimatedMinutes"),
+                    scheduledDateKey = o.optString("scheduledDateKey", ""),
+                    carryoverDismissed = o.optBoolean("carryoverDismissed", false),
                     status = runCatching { TaskStatus.valueOf(o.optString("status")) }.getOrDefault(TaskStatus.PENDING),
                     origin = runCatching { TaskOrigin.valueOf(o.optString("origin")) }.getOrDefault(TaskOrigin.MANUAL),
                     createdAt = o.optLong("createdAt", System.currentTimeMillis()),

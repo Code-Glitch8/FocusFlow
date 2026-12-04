@@ -16,4 +16,7 @@
     <string name="widget_calendar_description">Full monthly study calendar on your home screen showing Indian holidays, school/PW schedules, and daily tasks/PYQs.</string>
     <string name="widget_mic_label">FocusFlow Voice Start</string>
     <string name="widget_mic_description">One-tap microphone widget to speak your tasks &amp; timer and track circular focus progress right from the home screen.</string>
+    <string name="widget_todo_label">Today\'s To-Do</string>
+    <string name="widget_todo_description">Shows today\'s to-do list and red leftover items on your home screen. Tap items to tick off or open Today\'s To-Do.</string>
+    <string name="auth_tagline">Sign in with Google to sync your study plans, tasks, and focus logs.</string>
 </resources>

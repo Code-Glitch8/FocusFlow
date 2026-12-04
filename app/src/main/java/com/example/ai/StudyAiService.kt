@@ -9,17 +9,27 @@ import com.example.model.AiExtractResult
 import com.example.model.AiProviderProfile
 import com.example.model.AiProviderType
 import com.example.model.AiSummaryResult
+import com.example.model.DailyTodoDraft
+import com.example.model.DailyTodoExtractResult
 import com.example.model.DraftStudyTask
 import com.example.model.SubjectPlan
 import com.example.model.SubtaskDraft
 import com.example.model.TaskOrigin
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
@@ -214,6 +224,51 @@ class StudyAiService {
         )
     }
 
+    private val dailyTodoSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "tasks" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "title" to Schema.string(description = "Concise daily to-do item from the user's dictated plan"),
+                            "minutes" to Schema.integer(description = "Estimated duration in minutes only if mentioned or clearly a study block; omit or null if no time applies", nullable = true)
+                        ),
+                        optionalProperties = listOf("minutes")
+                    ),
+                    description = "Daily to-do items grounded in the user's input"
+                )
+            )
+        )
+    }
+
+    private val dailyTodoPrimaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = dailyTodoSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            }
+        )
+    }
+
+    private val dailyTodoFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = dailyTodoSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
     private val firebaseStructuredModel by lazy {
         Firebase.ai.generativeModel(
             modelName = DEFAULT_GEMINI_MODEL,
@@ -292,6 +347,105 @@ class StudyAiService {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Task extraction failed", e)
+            throw e
+        }
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || Regex("""\b(?:400|401|403)\b""").containsMatchIn(message)) {
+                return false
+            }
+            return Regex("""\b(?:429|503|504)\b""").containsMatchIn(message) ||
+                listOf("unavailable", "overloaded", "high demand", "resource exhausted", "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded").any { it in message }
+        }
+        return false
+    }
+
+    private suspend fun streamWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        prompt: String
+    ): String {
+        suspend fun streamOnce(model: GenerativeModel): String {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            return buffer.toString()
+        }
+
+        try {
+            return withTimeout(25_000L) { streamOnce(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Daily to-do primary model timed out; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Daily to-do primary model transient failure; falling back", e)
+        }
+        return withTimeout(35_000L) { streamOnce(fallback) }
+    }
+
+    suspend fun extractDailyTodos(
+        dictatedPlan: String,
+        subjects: List<SubjectEntity>,
+        chapters: List<ChapterEntity>,
+        activeProvider: AiProviderProfile?,
+        origin: TaskOrigin = TaskOrigin.AI_VOICE
+    ): DailyTodoExtractResult {
+        val localBaseline = StudyPlanParser.parseDailyTodos(
+            rawPlan = dictatedPlan,
+            subjects = subjects,
+            chapters = chapters,
+            origin = origin
+        )
+        val prompt = buildDailyTodoPrompt(dictatedPlan)
+
+        return try {
+            val (rawJson, providerLabel) = if (activeProvider != null && activeProvider.type != AiProviderType.FIREBASE_AI) {
+                validateProviderConfig(activeProvider)
+                val reply = callCustomProvider(activeProvider, prompt, expectJson = true)
+                val label = if (reply.routedModel != null && activeProvider.type == AiProviderType.FREE_LLM_API) {
+                    "${activeProvider.name} (${reply.routedModel})"
+                } else {
+                    activeProvider.name
+                }
+                reply.text to label
+            } else {
+                val streamed = streamWithFallback(dailyTodoPrimaryModel, dailyTodoFallbackModel, prompt)
+                if (streamed.isBlank()) {
+                    throw IllegalStateException("Gemini returned an empty response.")
+                }
+                streamed to "Built-in Gemini AI (gemini-4-hydrogen)"
+            }
+
+            val parsed = runCatching {
+                parseDailyTodosJson(rawJson, subjects, chapters, origin)
+            }.getOrElse { parseErr ->
+                Log.w(TAG, "Falling back to local daily parser after malformed AI JSON", parseErr)
+                emptyList()
+            }
+            val finalTasks = parsed.ifEmpty { localBaseline }
+
+            DailyTodoExtractResult(
+                tasks = finalTasks,
+                providerUsed = providerLabel,
+                warning = if (parsed.isEmpty() && localBaseline.isNotEmpty()) {
+                    "Used offline parser for your dictated to-do items."
+                } else null
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Daily to-do extraction timed out", e)
+            throw IllegalStateException("AI request timed out. Please try again.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Daily to-do extraction failed", e)
             throw e
         }
     }
@@ -461,6 +615,56 @@ class StudyAiService {
                         subjectId = matchedLocal?.subjectId ?: subjectPlans.firstOrNull()?.subjectId,
                         chapterId = matchedLocal?.chapterId,
                         subtasks = subtasks,
+                        origin = origin
+                    )
+                )
+            }
+        }
+    }
+
+    private fun buildDailyTodoPrompt(dictatedPlan: String): String {
+        return """
+            Convert the user's dictated daily plan into a clean daily to-do list.
+            For each task, preserve what they actually said.
+            Duration ("minutes") is OPTIONAL:
+            - Include "minutes" ONLY if the user mentioned a duration or countable workload (e.g., "45 minutes", "1 hour", "40 PYQs", "15 pages").
+            - If no duration applies (e.g., general errands, chores, "revise notes" with no time given), omit "minutes" or set it to null.
+            User's plan:
+            "$dictatedPlan"
+            Return valid JSON only: {"tasks":[{"title":"...","minutes":30}]} or {"tasks":[{"title":"...","minutes":null}]}.
+        """.trimIndent()
+    }
+
+    private fun parseDailyTodosJson(
+        rawJson: String,
+        subjects: List<SubjectEntity>,
+        chapters: List<ChapterEntity>,
+        origin: TaskOrigin
+    ): List<DailyTodoDraft> {
+        val normalizedJson = OpenAiCompatHelper.extractJsonPayload(rawJson)
+        val obj = JSONObject(normalizedJson)
+        val arr = obj.optJSONArray("tasks")
+            ?: obj.optJSONArray("items")
+            ?: obj.optJSONArray("todos")
+            ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val title = item.optString("title").trim()
+                if (title.isBlank()) continue
+                val rawMinutes = if (item.isNull("minutes") || !item.has("minutes")) null else {
+                    val m = item.optInt("minutes", 0)
+                    if (m in 5..360) m else null
+                }
+                val matchedLocal = StudyPlanParser.parseDailyTodos(title, subjects, chapters, origin).firstOrNull()
+                add(
+                    DailyTodoDraft(
+                        id = UUID.randomUUID().toString(),
+                        title = title,
+                        estimatedMinutes = rawMinutes ?: matchedLocal?.estimatedMinutes,
+                        subjectId = matchedLocal?.subjectId,
+                        chapterId = matchedLocal?.chapterId,
+                        subtasks = emptyList(),
                         origin = origin
                     )
                 )

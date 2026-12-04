@@ -37,12 +37,17 @@ data class StudyTaskEntity(
     val title: String,
     val subjectId: Long? = null,
     val chapterId: Long? = null,
-    val estimatedMinutes: Int = 25,
+    val estimatedMinutes: Int? = null,
+    val scheduledDateKey: String = "",
+    val carryoverDismissed: Boolean = false,
     val status: TaskStatus = TaskStatus.PENDING,
     val origin: TaskOrigin = TaskOrigin.MANUAL,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null
-)
+) {
+    fun effectiveDateKey(): String =
+        scheduledDateKey.ifBlank { com.example.domain.StudyCalendarEngine.dateKey(createdAt) }
+}
 
 @Entity(tableName = "subtasks")
 data class SubtaskEntity(

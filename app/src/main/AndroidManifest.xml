@@ -168,6 +168,25 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mic_focus_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".nativebridge.TodayTodoWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_todo_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.action.TOGGLE_TODO_WIDGET_ITEM" />
+                <action android:name="com.example.action.REFRESH_TODO_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_todo_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".nativebridge.TodayTodoWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
     </application>
 
 </manifest>

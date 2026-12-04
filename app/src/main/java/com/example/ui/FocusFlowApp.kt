@@ -75,8 +75,97 @@ import com.example.ui.screens.WidgetsScreen
 import com.example.ui.theme.FocusFlowTheme
 import com.example.ui.theme.MonoMetricMedium
 
+import android.app.Application
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.signOutGoogleUser
+import com.example.ui.screens.AuthScreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
 @Composable
-fun FocusFlowApp(viewModel: FocusFlowViewModel) {
+fun FocusFlowRoot(
+    initialTab: TopTab? = null,
+    openTodayTodos: Boolean = false,
+    onConsumeInitialTab: () -> Unit = {},
+    auth: FirebaseAuth = Firebase.auth
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val user = currentUser
+
+    FocusFlowTheme {
+        if (user == null) {
+            AuthScreen(onAuthSuccess = {})
+        } else {
+            key(user.uid) {
+                val viewModel: FocusFlowViewModel = viewModel(
+                    key = user.uid,
+                    factory = FocusFlowViewModel.factory(
+                        application = context.applicationContext as Application,
+                        firestore = FirebaseFirestore.getInstance(
+                            context.applicationContext.getString(R.string.firestore_database_id)
+                        ),
+                        currentUserId = user.uid,
+                        userEmail = user.email,
+                        userDisplayName = user.displayName
+                    )
+                )
+
+                LaunchedEffect(initialTab, openTodayTodos) {
+                    if (openTodayTodos) {
+                        viewModel.openTodayTodoScreen(triggerDictation = false)
+                        onConsumeInitialTab()
+                    } else if (initialTab != null) {
+                        viewModel.selectTopTab(initialTab)
+                        onConsumeInitialTab()
+                    }
+                }
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, viewModel) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_START) {
+                            viewModel.refreshPermissions()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                FocusFlowApp(
+                    viewModel = viewModel,
+                    onSignOut = {
+                        signOutGoogleUser(
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            onBeforeFirebaseSignOut = {
+                                viewModel.prepareForSignOut()
+                            }
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FocusFlowApp(
+    viewModel: FocusFlowViewModel,
+    onSignOut: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -263,6 +352,7 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                     onOpenFocusTab = { viewModel.selectTopTab(TopTab.FOCUS) },
                                     onOpenStatistics = { viewModel.selectTopTab(TopTab.STATISTICS) },
                                     onOpenCalendar = { viewModel.selectTopTab(TopTab.CALENDAR) },
+                                    onOpenTodayTodos = { triggerDictate -> viewModel.openTodayTodoScreen(triggerDictate) },
                                     onStartStudyTaskEvent = viewModel::startStudyTaskEvent,
                                     onOpenHistory = { viewModel.navigateTo(FocusRoute.History) },
                                     onOpenSessionSummary = { id -> viewModel.navigateTo(FocusRoute.SessionSummary(id)) },
@@ -271,7 +361,17 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                 )
                                 TopTab.TASKS -> TasksScreen(
                                     state = state,
+                                    onSelectSubTab = viewModel::selectTasksSubTab,
+                                    onConsumeTodayDictateTrigger = viewModel::consumeTodayDictateTrigger,
+                                    onStartVoice = viewModel::startVoiceCapture,
+                                    onStopVoice = viewModel::stopVoiceCapture,
+                                    onGenerateDailyTodos = { rawPlan, origin ->
+                                        viewModel.generateAndSaveDailyTodos(rawPlan = rawPlan, origin = origin)
+                                    },
                                     onToggleTask = viewModel::toggleStudyTask,
+                                    onUpdateTaskDuration = viewModel::updateStudyTaskDuration,
+                                    onDismissCarryover = viewModel::dismissCarryoverTask,
+                                    onStartFocusForTask = viewModel::startFocusForTodoTask,
                                     onToggleSubtask = viewModel::toggleSubtask,
                                     onSaveTask = viewModel::saveStudyTask,
                                     onDeleteTask = viewModel::deleteStudyTask,
@@ -332,7 +432,9 @@ fun FocusFlowApp(viewModel: FocusFlowViewModel) {
                                     onSetThemeMode = { tm -> viewModel.updateSettings { it.copy(themeMode = tm) } },
                                     onToggleBubble = { b -> viewModel.updateSettings { it.copy(assistantBubbleEnabled = b) } },
                                     onToggleStrictDefault = { s -> viewModel.updateSettings { it.copy(strictDefault = s) } },
-                                    onNavigate = viewModel::navigateTo
+                                    onNavigate = viewModel::navigateTo,
+                                    onSyncCloudNow = { viewModel.syncWorkspaceWithCloud(showSuccessToast = true) },
+                                    onSignOut = onSignOut
                                 )
                             }
 
