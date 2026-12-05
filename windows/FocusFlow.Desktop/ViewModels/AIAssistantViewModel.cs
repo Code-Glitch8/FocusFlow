@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FocusFlow.Core.AI;
@@ -19,6 +21,9 @@ public partial class AIAssistantViewModel : BaseViewModel
         private readonly ISettingsService _settingsService;
         private readonly IDialogService _dialogService;
         private readonly IAnalyticsService _analyticsService;
+        private readonly IAIProviderService _providerService;
+        private readonly IVoiceInputService _voiceInputService;
+        private CancellationTokenSource? _voiceInputCts;
 
         #region Chat State
 
@@ -84,12 +89,18 @@ public partial class AIAssistantViewModel : BaseViewModel
             ISettingsService settingsService,
             IDialogService dialogService,
             IAnalyticsService analyticsService,
+            IAIProviderService providerService,
+            IVoiceInputService voiceInputService,
             ILogger<AIAssistantViewModel> logger) : base(logger)
         {
             _aiService = aiService;
             _settingsService = settingsService;
             _dialogService = dialogService;
             _analyticsService = analyticsService;
+            _providerService = providerService;
+            _voiceInputService = voiceInputService;
+            _voiceInputService.SpeechRecognized += OnVoiceSpeechRecognized;
+            _voiceInputService.SpeechError += OnVoiceSpeechError;
 
             LoadProviders();
             LoadSettings();
@@ -110,9 +121,104 @@ public partial class AIAssistantViewModel : BaseViewModel
 
         private async Task InitializeAsync()
         {
-            await _aiService.InitializeAsync();
-            await RefreshProvidersAsync();
+            try
+            {
+                await _aiService.InitializeAsync();
+                await LoadConfiguredProvidersAsync();
+                await RefreshProvidersAsync();
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = $"AI initialization failed: {ex.Message}";
+            }
         }
+
+        private async Task LoadConfiguredProvidersAsync()
+        {
+            var configured = (await _providerService.GetAllAsync())
+                .Where(provider => provider.IsEnabled)
+                .OrderBy(provider => provider.Priority)
+                .ToList();
+
+            if (configured.Count == 0)
+                return; // Keep the FreeLLMAPI and Ollama connection defaults when no profiles exist.
+
+            var savedSelection = CurrentProvider;
+            var mapped = configured.Select(provider =>
+            {
+                var providerKey = MapProviderKey(provider.ProviderType, provider.BaseUrl);
+                return new AIProviderViewModel
+                {
+                    Id = provider.Id.ToString("D"),
+                    ProviderKey = providerKey,
+                    Name = provider.Name,
+                    Model = string.IsNullOrWhiteSpace(provider.Model) ? DefaultModel(providerKey) : provider.Model,
+                    Icon = provider.ProviderType switch
+                    {
+                        AiProviderType.GEMINI or AiProviderType.FIREBASE_AI => "Google",
+                        AiProviderType.FREE_LLM_API => "Server",
+                        _ => "Robot"
+                    },
+                    Color = "#1976D2",
+                    IsLocal = providerKey is "freellmapi" or "ollama",
+                    BaseUrl = string.IsNullOrWhiteSpace(provider.BaseUrl) ? DefaultBaseUrl(providerKey) : provider.BaseUrl,
+                    ApiKey = provider.ApiKey ?? string.Empty,
+                    SupportsStreaming = provider.SupportsStreaming,
+                    SupportsTools = provider.SupportsFunctions,
+                    IsAvailable = true,
+                    IsSelected = provider.IsDefault,
+                    MaxTokens = provider.MaxTokens,
+                    Temperature = provider.Temperature
+                };
+            }).ToList();
+
+            AvailableProviders = new ObservableCollection<AIProviderViewModel>(mapped);
+            SelectedProvider = mapped.FirstOrDefault(provider => provider.Id == savedSelection)
+                ?? mapped.FirstOrDefault(provider => provider.IsSelected)
+                ?? mapped[0];
+            CurrentProvider = SelectedProvider.Id;
+            foreach (var provider in AvailableProviders)
+                provider.IsSelected = provider.Id == CurrentProvider;
+        }
+
+        private static string MapProviderKey(AiProviderType type, string? baseUrl)
+        {
+            if (!string.IsNullOrWhiteSpace(baseUrl) &&
+                baseUrl.Contains(":11434", StringComparison.OrdinalIgnoreCase))
+                return "ollama";
+
+            return type switch
+            {
+                AiProviderType.FREE_LLM_API => "freellmapi",
+                AiProviderType.OPENAI => "openai",
+                AiProviderType.GEMINI => "google",
+                AiProviderType.FIREBASE_AI => "firebase_ai",
+                AiProviderType.OPENROUTER => "openrouter",
+                _ => "openai_compatible"
+            };
+        }
+
+        private static string DefaultModel(string providerKey) => providerKey switch
+        {
+            "freellmapi" => "auto",
+            "openai" => "gpt-4o-mini",
+            "google" or "firebase_ai" => "gemini-2.0-flash",
+            "anthropic" => "claude-3-5-sonnet-latest",
+            "ollama" => "llama3.1",
+            "openrouter" => "openai/gpt-4o-mini",
+            _ => "auto"
+        };
+
+        private static string DefaultBaseUrl(string providerKey) => providerKey switch
+        {
+            "freellmapi" => "http://localhost:3001/v1",
+            "openai" => "https://api.openai.com/v1",
+            "google" or "firebase_ai" => "https://generativelanguage.googleapis.com/v1beta",
+            "anthropic" => "https://api.anthropic.com",
+            "ollama" => "http://localhost:11434/v1",
+            "openrouter" => "https://openrouter.ai/api/v1",
+            _ => string.Empty
+        };
 
         private void LoadProviders()
         {
@@ -259,11 +365,11 @@ public partial class AIAssistantViewModel : BaseViewModel
                     }).ToList(),
                     Temperature = Temperature,
                     MaxTokens = MaxTokens,
-                    Provider = SelectedProvider?.Id,
+                    Provider = SelectedProvider?.ProviderKey ?? SelectedProvider?.Id,
                     RoutingMode = SelectedRoutingMode,
                     BaseUrl = SelectedProvider?.BaseUrl,
                     Model = SelectedProvider?.Model,
-                    ApiKey = GetProviderApiKey(SelectedProvider?.Id),
+                    ApiKey = GetProviderApiKey(SelectedProvider),
                     Stream = true
                 };
 
@@ -298,24 +404,26 @@ public partial class AIAssistantViewModel : BaseViewModel
             }
         }
 
-        private string GetProviderApiKey(string? providerId)
+        private string GetProviderApiKey(AIProviderViewModel? provider)
         {
-            var id = (providerId ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(id)) return string.Empty;
+            if (provider == null) return string.Empty;
+            if (!string.IsNullOrWhiteSpace(provider.ApiKey))
+                return provider.ApiKey.Trim();
 
-            var environmentName = id switch
+            var keySetting = _settingsService.GetValue($"AI.{provider.Id}.ApiKey", string.Empty);
+            if (!string.IsNullOrWhiteSpace(keySetting))
+                return keySetting.Trim();
+
+            var environmentName = (provider.ProviderKey ?? provider.Id).ToLowerInvariant() switch
             {
                 "openai" => "OPENAI_API_KEY",
                 "google" or "gemini" => "GEMINI_API_KEY",
                 "anthropic" => "ANTHROPIC_API_KEY",
                 "openrouter" => "OPENROUTER_API_KEY",
+                "firebase_ai" or "firebase-ai" => "FOCUSFLOW_GEMINI_API_KEY",
                 _ => "FOCUSFLOW_AI_API_KEY"
             };
-
-            var saved = _settingsService.GetValue($"AI.{id}.ApiKey", string.Empty);
-            return string.IsNullOrWhiteSpace(saved)
-                ? Environment.GetEnvironmentVariable(environmentName) ?? string.Empty
-                : saved;
+            return Environment.GetEnvironmentVariable(environmentName)?.Trim() ?? string.Empty;
         }
 
         private async Task NewChatAsync()
@@ -343,17 +451,72 @@ public partial class AIAssistantViewModel : BaseViewModel
             SuccessMessage = "Chat history cleared.";
         }
 
-        private async Task VoiceInputAsync()
+        private Task VoiceInputAsync()
         {
-            IsListening = !IsListening;
             if (IsListening)
             {
-                // TODO: Start speech recognition
-                // For now, simulate
-                await Task.Delay(3000);
-                InputText = "Create a study plan for my Physics exam next week";
-                IsListening = false;
+                StopVoiceInput();
+                return Task.CompletedTask;
             }
+
+            _voiceInputCts?.Dispose();
+            _voiceInputCts = new CancellationTokenSource();
+            IsListening = true;
+            ErrorMessage = string.Empty;
+            _ = ObserveVoiceInputAsync(_voiceInputCts.Token);
+            return Task.CompletedTask;
+        }
+
+        private async Task ObserveVoiceInputAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _voiceInputService.StartListeningAsync(cancellationToken);
+            }
+            finally
+            {
+                await RunOnUiThreadAsync(() => IsListening = false);
+            }
+        }
+
+        private void OnVoiceSpeechRecognized(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            _ = RunOnUiThreadAsync(() =>
+            {
+                InputText = string.IsNullOrWhiteSpace(InputText)
+                    ? text.Trim()
+                    : $"{InputText.Trim()} {text.Trim()}";
+            });
+        }
+
+        private void OnVoiceSpeechError(string error)
+        {
+            _ = RunOnUiThreadAsync(() =>
+            {
+                IsListening = false;
+                ErrorMessage = $"Voice recognition: {error}";
+            });
+        }
+
+        private Task RunOnUiThreadAsync(Action action)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess())
+            {
+                action();
+                return Task.CompletedTask;
+            }
+
+            return dispatcher.InvokeAsync(action).Task;
+        }
+
+        private void StopVoiceInput()
+        {
+            try { _voiceInputCts?.Cancel(); }
+            catch (ObjectDisposedException) { }
+            _voiceInputService.StopListening();
+            IsListening = false;
         }
 
         private async Task AttachFileAsync()
@@ -501,6 +664,15 @@ public partial class AIAssistantViewModel : BaseViewModel
         {
             _settingsService.SetValue("AI.RoutingMode", value);
         }
+
+        public override void Dispose()
+        {
+            StopVoiceInput();
+            _voiceInputService.SpeechRecognized -= OnVoiceSpeechRecognized;
+            _voiceInputService.SpeechError -= OnVoiceSpeechError;
+            _voiceInputCts?.Dispose();
+            base.Dispose();
+        }
     }
 
     public class ChatMessageViewModel : ObservableObject
@@ -516,8 +688,10 @@ public partial class AIAssistantViewModel : BaseViewModel
     public class AIProviderViewModel : ObservableObject
     {
         public string Id { get; set; } = "";
+        public string ProviderKey { get; set; } = "";
         public string Name { get; set; } = "";
         public string Model { get; set; } = "";
+        public string ApiKey { get; set; } = "";
         public string Icon { get; set; } = "";
         public string Color { get; set; } = "";
         public bool IsLocal { get; set; }
@@ -529,4 +703,6 @@ public partial class AIAssistantViewModel : BaseViewModel
         public double SuccessRate { get; set; }
         public double CostPer1kTokens { get; set; }
         public bool IsSelected { get; set; }
+        public int MaxTokens { get; set; } = 4096;
+        public double Temperature { get; set; } = 0.7;
     }
