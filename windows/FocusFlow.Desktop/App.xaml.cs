@@ -71,6 +71,9 @@ public partial class App : Application
         builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.LanSyncService>();
         builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.BackupService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<FocusFlow.WindowsServices.Services.FloatingTimerService>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<FocusFlow.WindowsServices.Services.ProcessMonitorService>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<FocusFlow.WindowsServices.Services.BreakNotificationService>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<FocusFlow.WindowsServices.Services.BackupService>());
 
         // UI Services
         builder.Services.AddSingleton<INavigationService, NavigationService>();

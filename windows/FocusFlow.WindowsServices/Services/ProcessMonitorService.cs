@@ -17,9 +17,14 @@ public class ProcessMonitorService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ProcessMonitorService> _logger;
     private readonly TimeSpan _checkInterval = TimeSpan.FromSeconds(2);
-    private HashSet<string> _blockedProcesses = new();
-    private bool _isSessionActive = false;
-    private BlockPolicyConfig _currentConfig = BlockPolicy.GetDefaultConfig();
+    private readonly HashSet<int> _blockedProcessIds = new();
+    private volatile bool _isSessionActive = false;
+    private BlockPolicyConfig _currentConfig = new BlockPolicyConfig(
+        Mode: BlockMode.SELECTED,
+        BlockedApps: Array.Empty<string>(),
+        AllowedApps: Array.Empty<string>(),
+        YouTubeAllowlistPatterns: Array.Empty<string>(),
+        EnableBrowserExtension: false);
 
     public ProcessMonitorService(
         IServiceScopeFactory scopeFactory,
@@ -37,7 +42,8 @@ public class ProcessMonitorService : BackgroundService
 
         if (!active)
         {
-            _blockedProcesses.Clear();
+            lock (_blockedProcessIds)
+                _blockedProcessIds.Clear();
         }
     }
 
@@ -75,42 +81,44 @@ public class ProcessMonitorService : BackgroundService
     private async Task CheckAndBlockProcessesAsync(CancellationToken ct)
     {
         var processes = Process.GetProcesses();
-
         foreach (var process in processes)
         {
             try
             {
                 ct.ThrowIfCancellationRequested();
-
                 var processName = process.ProcessName;
-                var packageName = GetPackageName(process);
+                if (!ShouldBlock(process))
+                    continue;
 
-                if (ShouldBlock(packageName, processName))
+                bool firstDetection;
+                lock (_blockedProcessIds)
+                    firstDetection = _blockedProcessIds.Add(process.Id);
+
+                if (!firstDetection)
+                    continue;
+
+                _logger.LogInformation("Closing selected distracting process: {ProcessName} (PID {ProcessId})", processName, process.Id);
+
+                // CloseMainWindow asks a normal desktop application to exit and lets it
+                // display its own unsaved-work prompts. This service never force-kills apps.
+                var closeRequested = false;
+                try
                 {
-                    if (!_blockedProcesses.Contains(processName))
-                    {
-                        _logger.LogInformation("Blocking distracting process: {ProcessName} ({PackageName})", processName, packageName);
-                        _blockedProcesses.Add(processName);
-
-                        // Kill the process
-                        try
-                        {
-                            process.Kill();
-                            await Task.Delay(100, ct);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogWarning(ex, "Failed to kill process {ProcessName}", processName);
-                        }
-
-                        // Notify UI via event or callback
-                        await NotifyBlockedAsync(packageName, processName, ct);
-                    }
+                    closeRequested = process.CloseMainWindow();
                 }
-                else
+                catch (Exception ex)
                 {
-                    _blockedProcesses.Remove(processName);
+                    _logger.LogDebug(ex, "Could not request a graceful close for {ProcessName}.", processName);
                 }
+
+                if (!closeRequested)
+                {
+                    _logger.LogInformation(
+                        "No closeable main window was available for {ProcessName}; leaving the process running.",
+                        processName);
+                }
+
+                await NotifyBlockedAsync(processName, processName, ct);
             }
             catch (OperationCanceledException)
             {
@@ -118,27 +126,82 @@ public class ProcessMonitorService : BackgroundService
             }
             catch (Exception ex)
             {
-                // Process may have exited, ignore
+                _logger.LogDebug(ex, "Process may have exited during monitoring.");
             }
             finally
             {
                 process.Dispose();
             }
         }
+
+        var liveIds = Process.GetProcesses().Select(process =>
+        {
+            using (process) return process.Id;
+        }).ToHashSet();
+        lock (_blockedProcessIds)
+            _blockedProcessIds.RemoveWhere(id => !liveIds.Contains(id));
     }
 
-    private bool ShouldBlock(string packageName, string processName)
+    private bool ShouldBlock(Process process)
     {
-        // Check essential processes first
-        if (BlockPolicy.IsEssential(packageName))
+        var processName = process.ProcessName;
+        if (IsSystemProcess(processName) || IsFocusFlowProcess(processName))
             return false;
 
-        // Check Windows system processes
-        if (IsSystemProcess(processName))
+        var configured = _currentConfig.BlockedApps ?? Array.Empty<string>();
+        if (configured.Count == 0)
             return false;
 
-        return BlockPolicy.ShouldBlock(packageName, _currentConfig);
+        var identifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            NormalizeProcessIdentifier(processName)
+        };
+
+        try
+        {
+            var path = process.MainModule?.FileName;
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                identifiers.Add(NormalizeProcessIdentifier(path));
+                identifiers.Add(NormalizeProcessIdentifier(Path.GetFileNameWithoutExtension(path)));
+            }
+        }
+        catch
+        {
+            // Some system/other-user processes deny MainModule access.
+        }
+
+        return configured.Any(value =>
+            identifiers.Contains(NormalizeProcessIdentifier(value)) ||
+            identifiers.Contains(NormalizeProcessIdentifier(Path.GetFileNameWithoutExtension(value))));
     }
+
+    private static string NormalizeProcessIdentifier(string value)
+    {
+        var candidate = value.Trim().Trim('"');
+        candidate = Path.GetFileName(candidate);
+        return Path.GetFileNameWithoutExtension(candidate);
+    }
+
+    private static bool IsFocusFlowProcess(string processName) =>
+        processName.Equals("FocusFlow", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSystemProcess(string processName)
+    {
+        // These processes are deliberately never targeted by app blocking.
+        // Windows desktop shell, security, service, input and graphics processes are protected.
+        return WindowsSystemProcesses.Contains(processName);
+    }
+
+    private static readonly HashSet<string> WindowsSystemProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "system", "registry", "smss", "csrss", "wininit", "winlogon", "services",
+        "lsass", "lsm", "svchost", "spoolsv", "taskhost", "taskhostw", "dwm",
+        "explorer", "taskmgr", "conhost", "fontdrvhost", "memory compression",
+        "system idle process", "sihost", "ctfmon", "runtimebroker", "dllhost",
+        "audiodg", "securityhealthservice", "securityhealthsystray", "wudfhost",
+        "searchhost", "startmenuexperiencehost", "shellexperiencehost", "applicationframehost"
+    };
 
     private bool IsSystemProcess(string processName)
     {
@@ -523,41 +586,42 @@ public class BackupService : BackgroundService
     {
         var backupRepo = services.GetRequiredService<IBackupRecordRepository>();
         var context = services.GetRequiredService<FocusFlow.Infrastructure.Data.FocusFlowDbContext>();
+        var sourcePath = context.Database.GetDbConnection().DataSource;
+        if (string.IsNullOrWhiteSpace(sourcePath) || sourcePath.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Automatic backup requires a file-backed SQLite database.");
 
         var backupDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FocusFlow", "Backups");
-
         Directory.CreateDirectory(backupDir);
 
         var fileName = $"focusflow_backup_{DateTimeOffset.UtcNow:yyyyMMdd_HHmmss}.sqlite";
         var filePath = Path.Combine(backupDir, fileName);
 
-        // Copy database file - use the SQLite connection string
-        var dbPath = "focusflow.db";
-
-        if (File.Exists(dbPath))
+        await using (var source = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = sourcePath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly }.ToString()))
+        await using (var destination = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = filePath }.ToString()))
         {
-            File.Copy(dbPath, filePath, true);
-
-            var fileInfo = new FileInfo(filePath);
-            var checksum = await ComputeChecksumAsync(filePath, ct);
-
-            var record = new BackupRecordEntity
-            {
-                Id = Guid.NewGuid().ToString(),
-                FilePath = filePath,
-                CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                SizeBytes = fileInfo.Length,
-                Checksum = checksum,
-                Type = BackupType.Full
-            };
-
-            await backupRepo.AddAsync(record);
-            BackupCompleted?.Invoke(filePath);
-
-            _logger.LogInformation("Backup created: {FilePath} ({Size} bytes)", filePath, fileInfo.Length);
+            await source.OpenAsync(ct);
+            await destination.OpenAsync(ct);
+            source.BackupDatabase(destination);
         }
+
+        var fileInfo = new FileInfo(filePath);
+        var checksum = await ComputeChecksumAsync(filePath, ct);
+        var record = new BackupRecordEntity
+        {
+            Id = Guid.NewGuid().ToString(),
+            FilePath = filePath,
+            CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            SizeBytes = fileInfo.Length,
+            Checksum = checksum,
+            Type = BackupType.Full
+        };
+        await backupRepo.AddAsync(record);
+        BackupCompleted?.Invoke(filePath);
+        _logger.LogInformation("Automatic SQLite backup created: {FilePath} ({Size} bytes)", filePath, fileInfo.Length);
     }
 
     private async Task<string> ComputeChecksumAsync(string filePath, CancellationToken ct)

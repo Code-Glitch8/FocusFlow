@@ -2030,7 +2030,7 @@ public class AIProviderService : IAIProviderService
     {
         CoreModels.AiProviderType.FREE_LLM_API => FreeLlmApiDefaults.DefaultBaseUrl,
         CoreModels.AiProviderType.OPENAI => "https://api.openai.com/v1",
-        CoreModels.AiProviderType.GEMINI => "https://generativelanguage.googleapis.com/v1beta",
+        CoreModels.AiProviderType.GEMINI or CoreModels.AiProviderType.FIREBASE_AI => "https://generativelanguage.googleapis.com/v1beta",
         CoreModels.AiProviderType.OPENROUTER => "https://openrouter.ai/api/v1",
         _ => ""
     };
@@ -2039,7 +2039,7 @@ public class AIProviderService : IAIProviderService
     {
         CoreModels.AiProviderType.FREE_LLM_API => FreeLlmApiDefaults.DefaultModel,
         CoreModels.AiProviderType.OPENAI => "gpt-4o-mini",
-        CoreModels.AiProviderType.GEMINI => "gemini-2.0-flash",
+        CoreModels.AiProviderType.GEMINI or CoreModels.AiProviderType.FIREBASE_AI => "gemini-2.0-flash",
         CoreModels.AiProviderType.OPENROUTER => "openai/gpt-4o-mini",
         _ => "gpt-4o-mini"
     };
@@ -2071,6 +2071,7 @@ public class BlockingService : IBlockingService
     private readonly IBlockedWebsiteRepository _blockedWebsiteRepository;
     private readonly INativeMessagingHost _nativeMessagingHost;
     private readonly IFocusSessionService _focusSessionService;
+    private readonly FocusFlow.WindowsServices.Services.ProcessMonitorService _processMonitorService;
     private bool _isBlockingActive = false;
     private List<string> _blockedApps = new();
     private List<string> _blockedSites = new();
@@ -2081,7 +2082,8 @@ public class BlockingService : IBlockingService
         IBlockedAppRepository blockedAppRepository,
         IBlockedWebsiteRepository blockedWebsiteRepository,
         INativeMessagingHost nativeMessagingHost,
-        IFocusSessionService focusSessionService)
+        IFocusSessionService focusSessionService,
+        FocusFlow.WindowsServices.Services.ProcessMonitorService processMonitorService)
     {
         _logger = logger;
         _blockRuleRepository = blockRuleRepository;
@@ -2089,6 +2091,7 @@ public class BlockingService : IBlockingService
         _blockedWebsiteRepository = blockedWebsiteRepository;
         _nativeMessagingHost = nativeMessagingHost;
         _focusSessionService = focusSessionService;
+        _processMonitorService = processMonitorService;
     }
 
     public async Task<List<CoreModels.BlockedApp>> GetBlockedAppsAsync()
@@ -2168,17 +2171,61 @@ public class BlockingService : IBlockingService
 
     public async Task<bool> StartBlockingAsync(CoreModels.BlockingConfig config)
     {
-        _isBlockingActive = true;
-        _blockedApps = config.BlockedApps ?? new();
-        _blockedSites = config.BlockedDomains ?? new();
-        await _nativeMessagingHost.StartAsync();
-        return true;
+        ArgumentNullException.ThrowIfNull(config);
+
+        _blockedApps = (config.BlockedApps ?? new List<string>())
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _blockedSites = (config.BlockedDomains ?? new List<string>())
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // The Windows port currently has no working native-messaging executable.
+        // Keep app enforcement independent; website enforcement is not reported as active.
+        var processPolicy = new FocusFlow.Core.Domain.Models.BlockPolicyConfig(
+            Mode: FocusFlow.Core.Domain.Models.BlockMode.SELECTED,
+            BlockedApps: _blockedApps,
+            AllowedApps: Array.Empty<string>(),
+            YouTubeAllowlistPatterns: Array.Empty<string>(),
+            EnableBrowserExtension: false);
+
+        _processMonitorService.SetSessionActive(_blockedApps.Count > 0, processPolicy);
+
+        var nativeHostStarted = false;
+        try
+        {
+            nativeHostStarted = await _nativeMessagingHost.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Browser native messaging is unavailable; app blocking remains enabled.");
+        }
+
+        _isBlockingActive = _blockedApps.Count > 0;
+        if (_blockedSites.Count > 0 && !nativeHostStarted)
+        {
+            _logger.LogWarning("Website rules are saved, but browser enforcement is unavailable because the native messaging host is not implemented.");
+        }
+
+        return _isBlockingActive;
     }
 
     public async Task<bool> StopBlockingAsync()
     {
+        _processMonitorService.SetSessionActive(false);
         _isBlockingActive = false;
-        await _nativeMessagingHost.StopAsync();
+        try
+        {
+            await _nativeMessagingHost.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to stop the browser native-messaging host.");
+        }
         return true;
     }
 
