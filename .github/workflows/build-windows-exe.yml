@@ -1,0 +1,91 @@
+name: Build FocusFlow Windows EXE
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows-exe.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows-exe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: focusflow-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build, test, and publish Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Show build environment
+        shell: pwsh
+        run: |
+          dotnet --info
+          Write-Host "Commit: ${{ github.sha }}"
+
+      - name: Restore solution
+        run: dotnet restore windows/FocusFlow.sln
+
+      - name: Build solution (Release)
+        run: dotnet build windows/FocusFlow.sln --configuration Release --no-restore
+
+      - name: Run Windows-independent unit tests
+        run: dotnet test windows/FocusFlow.Tests/FocusFlow.Tests.csproj --configuration Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish self-contained single-file EXE
+        run: >-
+          dotnet publish windows/FocusFlow.Desktop/FocusFlow.Desktop.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          --no-restore
+          -p:PublishSingleFile=true
+          -p:PublishTrimmed=false
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          --output artifacts/windows
+
+      - name: Verify executable and generate checksum
+        shell: pwsh
+        run: |
+          $exe = "artifacts/windows/FocusFlow.exe"
+          if (!(Test-Path $exe)) {
+            Write-Error "Expected self-contained executable was not produced: $exe"
+            Get-ChildItem -Recurse artifacts/windows | Format-Table FullName, Length
+            exit 1
+          }
+          $item = Get-Item $exe
+          if ($item.Length -lt 1000000) {
+            Write-Error "FocusFlow.exe is unexpectedly small ($($item.Length) bytes)."
+            exit 1
+          }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          ("SHA256  FocusFlow.exe" + [Environment]::NewLine + $hash) | Set-Content "artifacts/windows/SHA256SUMS.txt"
+          Write-Host "Built $($item.Length) bytes. SHA256: $hash"
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocusFlow-Windows-win-x64
+          path: |
+            artifacts/windows/FocusFlow.exe
+            artifacts/windows/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

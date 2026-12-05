@@ -18,3 +18,8 @@ local.properties
 debug.keystore
 *-debug.log
 *-debug.log
+
+# Windows desktop build output
+**/bin/
+**/obj/
+artifacts/windows/

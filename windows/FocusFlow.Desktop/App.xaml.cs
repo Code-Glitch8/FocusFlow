@@ -21,15 +21,19 @@ public partial class App : Application
 {
     private IHost? _host;
     private Mutex? _singleInstanceMutex;
+    private bool _ownsSingleInstanceMutex;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         // Single instance enforcement
         var appName = "FocusFlow_SingleInstance_" + Assembly.GetExecutingAssembly().GetName().Name;
         _singleInstanceMutex = new Mutex(true, appName, out bool createdNew);
+        _ownsSingleInstanceMutex = createdNew;
         if (!createdNew)
         {
             MessageBox.Show("FocusFlow is already running.", "FocusFlow", MessageBoxButton.OK, MessageBoxImage.Information);
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
             Shutdown();
             return;
         }
@@ -66,6 +70,7 @@ public partial class App : Application
         builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.BreakNotificationService>();
         builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.LanSyncService>();
         builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.BackupService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<FocusFlow.WindowsServices.Services.FloatingTimerService>());
 
         // UI Services
         builder.Services.AddSingleton<INavigationService, NavigationService>();
@@ -181,7 +186,11 @@ public partial class App : Application
             _host.Dispose();
         }
 
-        _singleInstanceMutex?.ReleaseMutex();
+        if (_ownsSingleInstanceMutex)
+        {
+            try { _singleInstanceMutex?.ReleaseMutex(); }
+            catch (ApplicationException) { /* Mutex ownership was already released. */ }
+        }
         _singleInstanceMutex?.Dispose();
 
         base.OnExit(e);

@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>false</UseWindowsForms>
     <OutputType>WinExe</OutputType>
-    <ApplicationIcon>..\assets\focusflow.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\focusflow.ico</ApplicationIcon>
     <AssemblyName>FocusFlow</AssemblyName>
     <RootNamespace>FocusFlow.Desktop</RootNamespace>
     <PublishSingleFile>true</PublishSingleFile>
