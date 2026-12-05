@@ -6,6 +6,7 @@ using FocusFlow.Infrastructure.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using System.Management;
 using System.Net.Sockets;
