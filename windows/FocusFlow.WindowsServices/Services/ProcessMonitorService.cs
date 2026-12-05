@@ -158,41 +158,6 @@ public class ProcessMonitorService : BackgroundService
             process.ProcessName,
             executablePath,
             _currentConfig.BlockedApps);
-
-    private bool IsSystemProcess(string processName)
-    {
-        var systemProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "system", "registry", "smss", "csrss", "wininit", "services", "lsass",
-            "lsm", "svchost", "spoolsv", "taskhost", "dwm", "explorer", "taskmgr",
-            "conhost", "fontdrvhost", "memory compression", "system idle process"
-        };
-
-        return systemProcesses.Contains(processName);
-    }
-
-    private string GetPackageName(Process process)
-    {
-        try
-        {
-            // For UWP/Store apps, try to get package family name
-            var mainModule = process.MainModule;
-            if (mainModule != null)
-            {
-                var fileName = mainModule.FileName;
-                var fileVersionInfo = mainModule.FileVersionInfo;
-
-                // Try to get package family name from AppUserModelId
-                // This is a simplified version - in production would use GetApplicationUserModelId
-                return fileVersionInfo?.ProductName ?? process.ProcessName;
-            }
-        }
-        catch
-        {
-            // Access denied or process exited
-        }
-
-        return process.ProcessName;
     }
 
     private async Task NotifyBlockedAsync(string packageName, string processName, CancellationToken ct)
