@@ -13,6 +13,7 @@ using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.Measure;
+using LiveChartsCore.Kernel;
 using LiveChartsCore.Kernel.Sketches;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
@@ -375,7 +376,7 @@ public partial class StatisticsViewModel : BaseViewModel
                 new ColumnSeries<SubjectStatViewModel>
                 {
                     Values = subjectData,
-                    Mapping = (model, index) => new Coordinate((float)model.Sessions),
+                    Mapping = (model, index) => new Coordinate(index, model.Sessions),
                     Fill = new SolidColorPaint(SKColor.Parse("#1976D2")),
                     Stroke = null,
                     MaxBarWidth = 40,
@@ -422,7 +423,7 @@ public partial class StatisticsViewModel : BaseViewModel
                     Fill = new SolidColorPaint(SKColor.Parse("#1976D2")),
                     DataLabelsPaint = new SolidColorPaint(SKColors.White),
                     DataLabelsSize = 13,
-                    DataLabelsFormatter = point => $"{(point.PrimaryValue):F0} min ({(point.PrimaryValue / total * 100):F0}%)",
+                    DataLabelsFormatter = point => $"{(point.Coordinate.PrimaryValue):F0} min ({(point.Coordinate.PrimaryValue / total * 100):F0}%)",
                     Pushout = 4
                 },
                 new PieSeries<double>
@@ -432,7 +433,7 @@ public partial class StatisticsViewModel : BaseViewModel
                     Fill = new SolidColorPaint(SKColor.Parse("#FBC02D")),
                     DataLabelsPaint = new SolidColorPaint(SKColors.White),
                     DataLabelsSize = 13,
-                    DataLabelsFormatter = point => $"{(point.PrimaryValue):F0} min ({(point.PrimaryValue / total * 100):F0}%)",
+                    DataLabelsFormatter = point => $"{(point.Coordinate.PrimaryValue):F0} min ({(point.Coordinate.PrimaryValue / total * 100):F0}%)",
                     Pushout = 4
                 }
             };
@@ -458,25 +459,19 @@ public partial class StatisticsViewModel : BaseViewModel
             var maxWeight = heatmapData.Max(h => h.Weight);
             var minWeight = heatmapData.Min(h => h.Weight);
 
-            // Use a LinearGradientPaint for the heatmap gradient in LiveChartsCore 2.0
-            var gradientPaint = new LinearGradientPaint(
-                new SKColor[]
-                {
-                    SKColor.Parse("#E0E0E0"),
-                    SKColor.Parse("#4CAF50"),
-                    SKColor.Parse("#2E7D32"),
-                    SKColor.Parse("#1B5E20")
-                },
-                new SKPoint(0, 0),
-                new SKPoint(1, 1),
-                new float[] { 0, 0.3f, 0.6f, 1f });
-
             HeatmapSeries = new ISeries[]
             {
                 new HeatSeries<WeightedPoint>
                 {
                     Values = heatmapData.Select(h => new WeightedPoint(h.Week, h.DayOfWeek, h.Weight)).ToArray(),
-                    Paint = gradientPaint
+                    HeatMap = new[]
+                    {
+                        SKColor.Parse("#E0E0E0").AsLvcColor(),
+                        SKColor.Parse("#4CAF50").AsLvcColor(),
+                        SKColor.Parse("#2E7D32").AsLvcColor(),
+                        SKColor.Parse("#1B5E20").AsLvcColor()
+                    },
+                    ColorStops = new[] { 0d, 0.3d, 0.6d, 1d }
                 }
             };
 
