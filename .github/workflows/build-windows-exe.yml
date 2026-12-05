@@ -40,14 +40,25 @@ jobs:
           dotnet --info
           Write-Host "Commit: ${{ github.sha }}"
 
-      - name: Restore solution
-        run: dotnet restore windows/FocusFlow.sln
+      - name: Restore desktop project and its dependencies
+        run: dotnet restore windows/FocusFlow.Desktop/FocusFlow.Desktop.csproj
 
-      - name: Build solution (Release)
-        run: dotnet build windows/FocusFlow.sln --configuration Release --no-restore
+      - name: Restore test and browser-extension projects
+        shell: pwsh
+        run: |
+          dotnet restore windows/FocusFlow.Tests/FocusFlow.Tests.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet restore windows/FocusFlow.BrowserExtension/FocusFlow.BrowserExtension.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Windows-independent unit tests
-        run: dotnet test windows/FocusFlow.Tests/FocusFlow.Tests.csproj --configuration Release --no-build --logger "console;verbosity=normal"
+      - name: Build desktop app and referenced projects (Release)
+        run: dotnet build windows/FocusFlow.Desktop/FocusFlow.Desktop.csproj --configuration Release --no-restore
+
+      - name: Build browser-extension project
+        run: dotnet build windows/FocusFlow.BrowserExtension/FocusFlow.BrowserExtension.csproj --configuration Release --no-restore
+
+      - name: Run unit tests
+        run: dotnet test windows/FocusFlow.Tests/FocusFlow.Tests.csproj --configuration Release --no-restore --logger "console;verbosity=normal"
 
       - name: Publish self-contained single-file EXE
         run: >-
