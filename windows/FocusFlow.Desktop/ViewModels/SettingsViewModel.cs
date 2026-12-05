@@ -19,6 +19,7 @@ public partial class SettingsViewModel : BaseViewModel
 {
     private readonly ISettingsService _settingsService;
     private readonly IAIProviderService _aiProviderService;
+    private readonly IDialogService _dialogService;
     private readonly IBlockingService _blockingService;
     private readonly ISyncService _syncService;
     private readonly IBackupService _backupService;
@@ -338,6 +339,7 @@ public partial class SettingsViewModel : BaseViewModel
     public SettingsViewModel(
         ISettingsService settingsService,
         IAIProviderService aiProviderService,
+        IDialogService dialogService,
         IBlockingService blockingService,
         ISyncService syncService,
         IBackupService backupService,
@@ -345,6 +347,7 @@ public partial class SettingsViewModel : BaseViewModel
     {
         _settingsService = settingsService;
         _aiProviderService = aiProviderService;
+        _dialogService = dialogService;
         _blockingService = blockingService;
         _syncService = syncService;
         _backupService = backupService;
@@ -802,15 +805,178 @@ public partial class SettingsViewModel : BaseViewModel
 
     private async Task AddAIProviderAsync()
     {
-        // TODO: Show dialog to add new AI provider
-        await Task.CompletedTask;
+        try
+        {
+            var typeText = await _dialogService.ShowInputAsync(
+                "Add AI Provider",
+                "Provider type: FREE_LLM_API, OPENAI, GEMINI, FIREBASE_AI, OPENROUTER, or OPENAI_COMPATIBLE.",
+                "Provider type",
+                "FREE_LLM_API");
+            if (typeText == null) return;
+
+            if (!Enum.TryParse<CoreModels.AiProviderType>(typeText.Trim(), true, out var providerType))
+            {
+                ErrorMessage = "Unknown provider type. Choose one of the listed provider types.";
+                return;
+            }
+
+            var name = await _dialogService.ShowInputAsync(
+                "Provider name", "Enter a display name for this provider.", "Name", DefaultProviderName(providerType));
+            if (string.IsNullOrWhiteSpace(name)) return;
+
+            var baseUrl = await _dialogService.ShowInputAsync(
+                "Provider base URL",
+                "Use the provider's OpenAI-compatible base URL, or leave blank to use its default.",
+                "Base URL",
+                DefaultProviderBaseUrl(providerType));
+            if (baseUrl == null) return;
+
+            var model = await _dialogService.ShowInputAsync(
+                "Provider model",
+                "Enter the model name or FreeLLMAPI routing name.",
+                "Model",
+                DefaultProviderModel(providerType));
+            if (model == null) return;
+
+            var apiKey = await _dialogService.ShowInputAsync(
+                "Provider API key",
+                "Optional. Leave blank to use the provider's environment variable. A supplied key is saved in the local FocusFlow database.",
+                "API key",
+                string.Empty);
+            if (apiKey == null) return;
+
+            var provider = new CoreModels.AIProvider
+            {
+                Id = Guid.NewGuid(),
+                Name = name.Trim(),
+                ProviderType = providerType,
+                BaseUrl = baseUrl.Trim(),
+                ApiKey = apiKey.Trim(),
+                Model = model.Trim(),
+                IsDefault = AiProviders.Count == 0,
+                IsEnabled = true,
+                Priority = AiProviders.Count,
+                SupportsStreaming = true,
+                SupportsFunctions = providerType is CoreModels.AiProviderType.OPENAI or CoreModels.AiProviderType.OPENROUTER or CoreModels.AiProviderType.OPENAI_COMPATIBLE,
+                MaxTokens = 4096,
+                Temperature = 0.7,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            };
+
+            var saved = await _aiProviderService.CreateAsync(provider);
+            var viewModel = ToProviderViewModel(saved);
+            AiProviders.Add(viewModel);
+            SelectedAIProvider = viewModel;
+            SuccessMessage = $"Added AI provider '{saved.Name}'.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Could not add AI provider: {ex.Message}";
+        }
     }
 
     private async Task EditAIProviderAsync()
     {
-        // TODO: Show dialog to edit AI provider
-        await Task.CompletedTask;
+        if (SelectedAIProvider == null) return;
+
+        try
+        {
+            var name = await _dialogService.ShowInputAsync(
+                "Edit AI Provider", "Change the provider display name.", "Name", SelectedAIProvider.Name);
+            if (name == null) return;
+
+            var baseUrl = await _dialogService.ShowInputAsync(
+                "Edit Provider URL", "Change the provider base URL.", "Base URL", SelectedAIProvider.BaseUrl);
+            if (baseUrl == null) return;
+
+            var model = await _dialogService.ShowInputAsync(
+                "Edit Provider Model", "Change the model or routing name.", "Model", SelectedAIProvider.Model);
+            if (model == null) return;
+
+            var apiKey = await _dialogService.ShowInputAsync(
+                "Edit Provider API Key",
+                "A supplied key is saved in the local FocusFlow database. Leave blank to keep the current key.",
+                "API key",
+                string.Empty);
+            if (apiKey == null) return;
+
+            var updated = new CoreModels.AIProvider
+            {
+                Id = SelectedAIProvider.Id,
+                Name = string.IsNullOrWhiteSpace(name) ? SelectedAIProvider.Name : name.Trim(),
+                ProviderType = SelectedAIProvider.ProviderType,
+                BaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? SelectedAIProvider.BaseUrl : baseUrl.Trim(),
+                ApiKey = string.IsNullOrWhiteSpace(apiKey) ? SelectedAIProvider.ApiKey : apiKey.Trim(),
+                Model = string.IsNullOrWhiteSpace(model) ? SelectedAIProvider.Model : model.Trim(),
+                IsDefault = SelectedAIProvider.IsDefault,
+                IsEnabled = SelectedAIProvider.IsEnabled,
+                Priority = SelectedAIProvider.Priority,
+                SupportsStreaming = SelectedAIProvider.SupportsStreaming,
+                SupportsFunctions = SelectedAIProvider.SupportsFunctions,
+                MaxTokens = SelectedAIProvider.MaxTokens,
+                Temperature = SelectedAIProvider.Temperature,
+                UpdatedAt = DateTime.UtcNow
+            };
+
+            await _aiProviderService.UpdateAsync(updated);
+            var index = AiProviders.IndexOf(SelectedAIProvider);
+            var viewModel = ToProviderViewModel(updated);
+            if (index >= 0) AiProviders[index] = viewModel;
+            SelectedAIProvider = viewModel;
+            SuccessMessage = $"Updated AI provider '{updated.Name}'.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Could not update AI provider: {ex.Message}";
+        }
     }
+
+    private static AIProviderConfigViewModel ToProviderViewModel(CoreModels.AIProvider provider) =>
+        new()
+        {
+            Id = provider.Id,
+            Name = provider.Name,
+            ProviderType = provider.ProviderType,
+            BaseUrl = provider.BaseUrl,
+            ApiKey = provider.ApiKey,
+            Model = provider.Model,
+            IsDefault = provider.IsDefault,
+            IsEnabled = provider.IsEnabled,
+            Priority = provider.Priority,
+            SupportsStreaming = provider.SupportsStreaming,
+            SupportsFunctions = provider.SupportsFunctions,
+            MaxTokens = provider.MaxTokens,
+            Temperature = provider.Temperature
+        };
+
+    private static string DefaultProviderName(CoreModels.AiProviderType type) => type switch
+    {
+        CoreModels.AiProviderType.FREE_LLM_API => "FreeLLMAPI",
+        CoreModels.AiProviderType.OPENAI => "OpenAI",
+        CoreModels.AiProviderType.GEMINI => "Google Gemini",
+        CoreModels.AiProviderType.FIREBASE_AI => "Gemini (Firebase AI)",
+        CoreModels.AiProviderType.OPENROUTER => "OpenRouter",
+        _ => "OpenAI Compatible"
+    };
+
+    private static string DefaultProviderBaseUrl(CoreModels.AiProviderType type) => type switch
+    {
+        CoreModels.AiProviderType.FREE_LLM_API => "http://localhost:3001/v1",
+        CoreModels.AiProviderType.OPENAI => "https://api.openai.com/v1",
+        CoreModels.AiProviderType.GEMINI or CoreModels.AiProviderType.FIREBASE_AI => "https://generativelanguage.googleapis.com/v1beta",
+        CoreModels.AiProviderType.OPENROUTER => "https://openrouter.ai/api/v1",
+        _ => string.Empty
+    };
+
+    private static string DefaultProviderModel(CoreModels.AiProviderType type) => type switch
+    {
+        CoreModels.AiProviderType.FREE_LLM_API => "auto",
+        CoreModels.AiProviderType.OPENAI => "gpt-4o-mini",
+        CoreModels.AiProviderType.GEMINI or CoreModels.AiProviderType.FIREBASE_AI => "gemini-2.0-flash",
+        CoreModels.AiProviderType.OPENROUTER => "openai/gpt-4o-mini",
+        _ => "gpt-4o-mini"
+    };
 
     private async Task DeleteAIProviderAsync()
     {
