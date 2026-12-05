@@ -1,0 +1,528 @@
+<UserControl x:Class="FocusFlow.Desktop.Views.AIVoiceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:local="clr-namespace:FocusFlow.Desktop.Views"
+             xmlns:vm="clr-namespace:FocusFlow.Desktop.ViewModels"
+             xmlns:md="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:converters="clr-namespace:FocusFlow.Desktop.Converters"
+             mc:Ignorable="d"
+             d:DesignHeight="800" d:DesignWidth="1200"
+             Background="{DynamicResource MaterialDesignPaper}">
+
+    <UserControl.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+        <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter"/>
+
+        <DataTemplate x:Key="ChatMessageTemplate">
+            <Border Margin="0,8"
+                    HorizontalAlignment="{Binding IsUser, Converter={StaticResource BoolToAlignmentConverter}, ConverterParameter='Right|Left'}"
+                    MaxWidth="700">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Assistant Avatar -->
+                    <Border Grid.Column="0"
+                            Width="36" Height="36"
+                            CornerRadius="18"
+                            Background="#1976D2"
+                            Visibility="{Binding IsUser, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='inverse'}"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,12,0">
+                        <md:PackIcon Kind="Robot" Width="20" Height="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+
+                    <!-- Message Bubble -->
+                    <Border Grid.Column="1"
+                            CornerRadius="16"
+                            Padding="16"
+                            Background="{Binding IsUser, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#1976D2|{DynamicResource MaterialDesignCardBackground}'}"
+                            Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                            MaxWidth="600">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Content}"
+                                       FontSize="14"
+                                       TextWrapping="Wrap"
+                                       Foreground="{Binding IsUser, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='White|{DynamicResource MaterialDesignBody}'}"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:HH:mm}'}"
+                                           FontSize="10"
+                                           Foreground="{Binding IsUser, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#BBDEFB|{DynamicResource MaterialDesignBodyLight}'}"/>
+                                <TextBlock Text="{Binding TokensUsed, StringFormat=' • {0} tokens'}"
+                                           FontSize="10"
+                                           Foreground="{Binding IsUser, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#BBDEFB|{DynamicResource MaterialDesignBodyLight}'}"
+                                           Visibility="{Binding TokensUsed, Converter={StaticResource IntToVisibilityConverter}}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- User Avatar -->
+                    <Border Grid.Column="2"
+                            Width="36" Height="36"
+                            CornerRadius="18"
+                            Background="#4CAF50"
+                            Visibility="{Binding IsUser, Converter={StaticResource BoolToVisibilityConverter}}"
+                            VerticalAlignment="Bottom"
+                            Margin="12,0,0,0">
+                        <md:PackIcon Kind="Account" Width="20" Height="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ProviderTemplate">
+            <Border Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Padding="16"
+                    Margin="0,8,0,0"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                    BorderThickness="2"
+                    BorderBrush="{Binding IsSelected, Converter={StaticResource BoolToAccentBrushConverter}, ConverterParameter='inverse'}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Width="48" Height="48"
+                            CornerRadius="24"
+                            Background="{Binding Color}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,16,0">
+                        <md:PackIcon Kind="{Binding Icon}" Width="24" Height="24" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Medium"/>
+                        <TextBlock Text="{Binding Model}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <md:PackIcon Kind="Timer" Width="12" Height="12" Foreground="#4CAF50"/>
+                            <TextBlock Text="{Binding AvgLatencyMs, StringFormat='{}{0}ms avg'}" FontSize="11" Foreground="#4CAF50" Margin="4,0,12,0"/>
+                            <md:PackIcon Kind="CheckCircle" Width="12" Height="12" Foreground="#1976D2"/>
+                            <TextBlock Text="{Binding SuccessRate, StringFormat='P1'}" FontSize="11" Foreground="#1976D2" Margin="4,0,12,0"/>
+                            <TextBlock Text="{Binding CostPer1kTokens, StringFormat='{}${0:F4}/1k'}" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <RadioButton Grid.Column="2"
+                                 IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                 GroupName="ProviderSelection"
+                                 VerticalAlignment="Center"
+                                 Style="{StaticResource MaterialDesignRadioButton}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Toolbar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource MaterialDesignCardBackground}"
+                CornerRadius="12"
+                Padding="16"
+                Margin="24,24,24,0"
+                Effect="{DynamicResource MaterialDesignShadowDepth1}">
+            <StackPanel Orientation="Horizontal">
+                <md:PackIcon Kind="Robot" Width="32" Height="32" Foreground="#1976D2" VerticalAlignment="Center"/>
+                <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="AI Assistant"
+                               FontSize="24"
+                               FontWeight="Bold"/>
+                    <TextBlock Text="Chat, plan sessions, and get study help"
+                               FontSize="14"
+                               Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                </StackPanel>
+
+                <Separator Style="{StaticResource MaterialDesignSeparator}" Margin="24,0,24,0" VerticalAlignment="Center" Width="1"/>
+
+                <!-- Provider Selector -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <md:PackIcon Kind="Server" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"/>
+                    <ComboBox ItemsSource="{Binding AvailableProviders}"
+                              SelectedItem="{Binding SelectedProvider, Mode=TwoWay}"
+                              Width="220"
+                              Margin="8,0,0,0"
+                              Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                              DisplayMemberPath="Name"/>
+                </StackPanel>
+
+                <!-- Routing Mode -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <md:PackIcon Kind="Router" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"/>
+                    <ComboBox ItemsSource="{Binding RoutingModes}"
+                              SelectedItem="{Binding SelectedRoutingMode, Mode=TwoWay}"
+                              Width="160"
+                              Margin="8,0,0,0"
+                              Style="{StaticResource MaterialDesignOutlinedComboBox}"/>
+                </StackPanel>
+
+                <!-- Temperature Slider -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0" Width="200">
+                    <md:PackIcon Kind="Thermometer" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"/>
+                    <Slider Value="{Binding Temperature, Mode=TwoWay}"
+                            Minimum="0" Maximum="2"
+                            TickFrequency="0.1" IsSnapToTickEnabled="True"
+                            Width="140"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            ToolTip="{Binding Temperature, StringFormat='Temperature: {0:F1}'}"/>
+                    <TextBlock Text="{Binding Temperature, StringFormat='{}{0:F1}'}"
+                               FontSize="12"
+                               Foreground="{DynamicResource MaterialDesignBody}"
+                               Width="30"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               TextAlignment="Right"/>
+                </StackPanel>
+
+                <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        Command="{Binding NewChatCommand}"
+                        Margin="16,0,0,0">
+                    <Button.Content>
+                        <StackPanel Orientation="Horizontal">
+                            <md:PackIcon Kind="Plus" Width="18" Height="18" VerticalAlignment="Center"/>
+                            <TextBlock Text="New Chat" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button.Content>
+                </Button>
+
+                <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        Command="{Binding ClearHistoryCommand}"
+                        Content="Clear History"
+                        Margin="8,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Main Content -->
+        <Grid Grid.Row="1" Margin="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="380"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Chat Area -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Messages -->
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="16" x:Name="MessagesScrollViewer">
+                        <ItemsControl ItemsSource="{Binding Messages}"
+                                      ItemTemplate="{StaticResource ChatMessageTemplate}"/>
+                    </ScrollViewer>
+
+                    <!-- Welcome Message -->
+                    <Border Grid.Row="0"
+                            Background="Transparent"
+                            Visibility="{Binding Messages.Count, Converter={StaticResource IntToVisibilityConverter}, ConverterParameter='inverse'}"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            MaxWidth="500">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Width="100" Height="100"
+                                    CornerRadius="50"
+                                    Background="#E3F2FD"
+                                    Margin="0,0,0,24">
+                                <md:PackIcon Kind="Robot" Width="50" Height="50" Foreground="#1976D2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="Welcome to FocusFlow AI"
+                                       FontSize="24"
+                                       FontWeight="Bold"
+                                       TextAlignment="Center"
+                                       Margin="0,0,0,8"/>
+                            <TextBlock Text="Ask me to create study plans, break down topics, analyze your progress, or just chat about productivity."
+                                       FontSize="14"
+                                       Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,24"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                        Command="{Binding QuickActionCommand}"
+                                        CommandParameter="plan"
+                                        Content="Create Study Plan"
+                                        Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                        Command="{Binding QuickActionCommand}"
+                                        CommandParameter="analyze"
+                                        Content="Analyze Progress"
+                                        Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                        Command="{Binding QuickActionCommand}"
+                                        CommandParameter="tips"
+                                        Content="Study Tips"
+                                        Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                        Command="{Binding QuickActionCommand}"
+                                        CommandParameter="motivate"
+                                        Content="Motivate Me"
+                                        Margin="0,0,8,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Input Area -->
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource MaterialDesignBackground}"
+                            CornerRadius="0,0,12,12"
+                            Padding="16"
+                            BorderThickness="0,1,0,0"
+                            BorderBrush="{DynamicResource MaterialDesignDivider}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                    Command="{Binding VoiceInputCommand}"
+                                    ToolTip="Voice Input (Ctrl+Shift+V)"
+                                    Padding="8"
+                                    Background="{Binding IsListening, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E3F2FD|Transparent'}"
+                                    BorderBrush="{Binding IsListening, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#1976D2|Transparent'}"
+                                    BorderThickness="2"
+                                    materialDesign:ButtonAssist.CornerRadius="8">
+                                <md:PackIcon Kind="{Binding IsListening, Converter={StaticResource BoolToIconConverter}, ConverterParameter='Microphone|MicrophoneOff'}"
+                                             Width="24" Height="24"
+                                             Foreground="{Binding IsListening, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#1976D2|{DynamicResource MaterialDesignBody}'}"/>
+                            </Button>
+
+                            <TextBox Grid.Column="1"
+                                     Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                                     md:HintAssist.Hint="Ask me anything..."
+                                     AcceptsReturn="True"
+                                     TextWrapping="Wrap"
+                                     MinHeight="50"
+                                     MaxHeight="150"
+                                     VerticalAlignment="Center"
+                                     Margin="8,0"
+                                     KeyDown="InputTextBox_KeyDown"/>
+
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource MaterialDesignFlatButton}"
+                                    Command="{Binding AttachFileCommand}"
+                                    ToolTip="Attach File"
+                                    Padding="8">
+                                <md:PackIcon Kind="Paperclip" Width="24" Height="24"/>
+                            </Button>
+
+                            <Button Grid.Column="3"
+                                    Style="{StaticResource MaterialDesignRaisedButton}"
+                                    Command="{Binding SendMessageCommand}"
+                                    Padding="24,12"
+                                    VerticalAlignment="Center"
+                                    IsDefault="True"
+                                    IsEnabled="{Binding InputText, Converter={StaticResource NullToVisibilityConverter}}">
+                                <Button.Content>
+                                    <StackPanel Orientation="Horizontal">
+                                        <md:PackIcon Kind="Send" Width="20" Height="20" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Send" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button.Content>
+                            </Button>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Divider -->
+            <Border Grid.Column="1" Width="1" Background="{DynamicResource MaterialDesignDivider}" Margin="8,0"/>
+
+            <!-- Right Panel: Providers & Quick Actions -->
+            <Border Grid.Column="2"
+                    Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Providers Header -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="16,16,16,8">
+                        <md:PackIcon Kind="ServerNetwork" Width="24" Height="24" Foreground="#1976D2" VerticalAlignment="Center"/>
+                        <TextBlock Text="AI Providers"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- Providers List -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="8,0,8,16">
+                        <ItemsControl ItemsSource="{Binding AvailableProviders}"
+                                      ItemTemplate="{StaticResource ProviderTemplate}"/>
+                    </ScrollViewer>
+
+                    <!-- Quick Actions Header -->
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="16,16,16,8">
+                        <md:PackIcon Kind="Flash" Width="24" Height="24" Foreground="#FF9800" VerticalAlignment="Center"/>
+                        <TextBlock Text="Quick Actions"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- Quick Actions -->
+                    <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="8,0,8,16">
+                        <StackPanel>
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding QuickActionCommand}"
+                                    CommandParameter="plan"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,4"
+                                    Padding="16,12"
+                                    HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="40" Height="40"
+                                            CornerRadius="20"
+                                            Background="#E3F2FD"
+                                            Margin="0,0,16,0">
+                                        <md:PackIcon Kind="CalendarPlus" Width="20" Height="20" Foreground="#1976D2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Create Study Plan" FontWeight="Medium"/>
+                                        <TextBlock Text="Generate a personalized study schedule" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding QuickActionCommand}"
+                                    CommandParameter="breakdown"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,4"
+                                    Padding="16,12"
+                                    HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="40" Height="40"
+                                            CornerRadius="20"
+                                            Background="#E8F5E9"
+                                            Margin="0,0,16,0">
+                                        <md:PackIcon Kind="ListBox" Width="20" Height="20" Foreground="#4CAF50" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Break Down Topic" FontWeight="Medium"/>
+                                        <TextBlock Text="Split complex topics into manageable chunks" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding QuickActionCommand}"
+                                    CommandParameter="analyze"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,4"
+                                    Padding="16,12"
+                                    HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="40" Height="40"
+                                            CornerRadius="20"
+                                            Background="#FFF3E0"
+                                            Margin="0,0,16,0">
+                                        <md:PackIcon Kind="ChartLine" Width="20" Height="20" Foreground="#FF9800" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Analyze Progress" FontWeight="Medium"/>
+                                        <TextBlock Text="Review your focus stats and get insights" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding QuickActionCommand}"
+                                    CommandParameter="tips"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,4"
+                                    Padding="16,12"
+                                    HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="40" Height="40"
+                                            CornerRadius="20"
+                                            Background="#F3E5F5"
+                                            Margin="0,0,16,0">
+                                        <md:PackIcon Kind="Lightbulb" Width="20" Height="20" Foreground="#9C27B0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Study Tips" FontWeight="Medium"/>
+                                        <TextBlock Text="Get personalized study technique recommendations" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding QuickActionCommand}"
+                                    CommandParameter="motivate"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,4"
+                                    Padding="16,12"
+                                    HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="40" Height="40"
+                                            CornerRadius="20"
+                                            Background="#FFEBEE"
+                                            Margin="0,0,16,0">
+                                        <md:PackIcon Kind="EmoticonExcited" Width="20" Height="20" Foreground="#D32F2F" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Motivate Me" FontWeight="Medium"/>
+                                        <TextBlock Text="Get encouragement and productivity advice" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource MaterialDesignOutlinedButton}"
+                                    Command="{Binding QuickActionCommand}"
+                                    CommandParameter="schedule"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,4"
+                                    Padding="16,12"
+                                    HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="40" Height="40"
+                                            CornerRadius="20"
+                                            Background="#E0F2F1"
+                                            Margin="0,0,16,0">
+                                        <md:PackIcon Kind="CalendarClock" Width="20" Height="20" Foreground="#009688" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Optimize Schedule" FontWeight="Medium"/>
+                                        <TextBlock Text="AI-powered schedule optimization" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

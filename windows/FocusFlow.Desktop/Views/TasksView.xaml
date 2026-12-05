@@ -1,0 +1,230 @@
+<UserControl x:Class="FocusFlow.Desktop.Views.TasksView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             d:DesignHeight="600" d:DesignWidth="1000"
+             Background="Transparent">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Card.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.ComboBox.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.TextBox.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.DatePicker.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="SpaceBetween" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="Tasks" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Text="Manage your study tasks and assignments" FontSize="14" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" Margin="0,4,0,0" />
+            </StackPanel>
+            <Button Style="{StaticResource MaterialDesignRaisedButton}" Command="{Binding AddTaskCommand}" Padding="16,8" FontSize="13">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="Plus" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="New Task" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
+        <!-- Filter Bar -->
+        <Border Grid.Row="1" Background="{DynamicResource MaterialDesignPaper}" CornerRadius="12" Padding="16" Margin="0,0,0,16" Effect="{DynamicResource MaterialDesignShadowDepth1}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Search -->
+                <TextBox Grid.Column="0" materialDesign:HintAssist.Hint="Search tasks..." Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MaterialDesignFloatingHintTextBox}" Width="300" Margin="0,0,16,0" />
+
+                <!-- Filter Tabs -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding SetFilterCommand}" CommandParameter="All" Content="All" Padding="12,6" Margin="0,0,4,0" FontWeight="{Binding CurrentFilter, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter=All}" />
+                    <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding SetFilterCommand}" CommandParameter="Active" Content="Active" Padding="12,6" Margin="0,0,4,0" FontWeight="{Binding CurrentFilter, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter=Active}" />
+                    <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding SetFilterCommand}" CommandParameter="Completed" Content="Completed" Padding="12,6" Margin="0,0,4,0" FontWeight="{Binding CurrentFilter, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter=Completed}" />
+                    <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding SetFilterCommand}" CommandParameter="Overdue" Content="Overdue" Padding="12,6" Margin="0,0,4,0" FontWeight="{Binding CurrentFilter, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter=Overdue}" Foreground="{DynamicResource MaterialDesignValidationErrorBrush}" />
+                    <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding SetFilterCommand}" CommandParameter="Today" Content="Today" Padding="12,6" Margin="0,0,4,0" FontWeight="{Binding CurrentFilter, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter=Today}" />
+                    <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding SetFilterCommand}" CommandParameter="ThisWeek" Content="This Week" Padding="12,6" FontWeight="{Binding CurrentFilter, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter=ThisWeek}" />
+                </StackPanel>
+
+                <!-- Subject Filter -->
+                <ComboBox Grid.Column="2" ItemsSource="{Binding Subjects}" SelectedItem="{Binding SelectedSubjectFilter}" DisplayMemberPath="Name" Style="{StaticResource MaterialDesignComboBox}" Width="160" Margin="16,0,0,0" materialDesign:HintAssist.Hint="Subject" />
+
+                <!-- Sort -->
+                <ComboBox Grid.Column="3" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SelectedSort}" Style="{StaticResource MaterialDesignComboBox}" Width="140" Margin="16,0,0,0" DisplayMemberPath="Name" materialDesign:HintAssist.Hint="Sort" />
+            </Grid>
+        </Border>
+
+        <!-- Task List -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Tasks -->
+            <Border Grid.Column="0" Background="{DynamicResource MaterialDesignPaper}" CornerRadius="12" Padding="0" Effect="{DynamicResource MaterialDesignShadowDepth1}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding GroupedTasks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="16,0,16,16">
+                                        <!-- Group Header -->
+                                        <TextBlock Text="{Binding Key}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" TextOptions.TextFormattingMode="Display" Margin="0,8,0,8" />
+
+                                        <!-- Tasks in Group -->
+                                        <ItemsControl ItemsSource="{Binding Tasks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource MaterialDesignBackground}" CornerRadius="8" Padding="16" Margin="0,0,0,8" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="1">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <!-- Completion Checkbox -->
+                                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsCompleted, Mode=TwoWay}" Command="{Binding DataContext.ToggleTaskCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" VerticalAlignment="Center" Margin="0,0,12,0" Style="{StaticResource MaterialDesignCheckBox}" />
+
+                                                            <!-- Priority Indicator -->
+                                                            <Border Grid.Column="1" Width="4" Height="40" Background="{Binding PriorityColor}" CornerRadius="2" VerticalAlignment="Stretch" Margin="0,0,12,0" />
+
+                                                            <!-- Task Content -->
+                                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource MaterialDesignBody}" TextDecorations="{Binding IsCompleted, Converter={StaticResource BoolToStrikethroughConverter}}" TextTrimming="CharacterEllipsis" />
+                                                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                                    <materialDesign:PackIcon Kind="BookOpen" Width="12" Height="12" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.6" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="{Binding SubjectName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                                    <TextBlock Text="{Binding SubjectName}" FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" VerticalAlignment="Center" Visibility="{Binding SubjectName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                                    <TextBlock Text=" • " FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.5" VerticalAlignment="Center" Visibility="{Binding SubjectName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                                    <materialDesign:PackIcon Kind="Clock" Width="12" Height="12" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.6" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="{Binding EstimatedMinutes, Converter={StaticResource IntToVisibilityConverter}}" />
+                                                                    <TextBlock Text="{Binding EstimatedMinutes, StringFormat='{}Est: {0} min'}" FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" VerticalAlignment="Center" Visibility="{Binding EstimatedMinutes, Converter={StaticResource IntToVisibilityConverter}}" />
+                                                                    <TextBlock Text=" • " FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.5" VerticalAlignment="Center" Visibility="{Binding EstimatedMinutes, Converter={StaticResource IntToVisibilityConverter}}" />
+                                                                    <materialDesign:PackIcon Kind="Flag" Width="12" Height="12" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.6" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                                    <TextBlock Text="{Binding Priority}" FontSize="11" FontWeight="Medium" Foreground="{Binding PriorityColor}" VerticalAlignment="Center" />
+                                                                    <TextBlock Text=" • " FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.5" VerticalAlignment="Center" Visibility="{Binding DueDate, Converter={StaticResource NullToVisibilityConverter}}" />
+                                                                    <materialDesign:PackIcon Kind="Calendar" Width="12" Height="12" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.6" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="{Binding DueDate, Converter={StaticResource NullToVisibilityConverter}}" />
+                                                                    <TextBlock Text="{Binding DueDate, StringFormat='{}Due: {0:dd MMM}'}" FontSize="11" Foreground="{Binding DueDate, Converter={StaticResource DueDateToColorConverter}}" FontWeight="{Binding IsOverdue, Converter={StaticResource BoolToFontWeightConverter}}" VerticalAlignment="Center" Visibility="{Binding DueDate, Converter={StaticResource NullToVisibilityConverter}}" />
+                                                                </StackPanel>
+                                                            </StackPanel>
+
+                                                            <!-- Actions -->
+                                                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding DataContext.EditTaskCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Padding="6" ToolTip="Edit">
+                                                                    <materialDesign:PackIcon Kind="Pencil" Width="18" Height="18" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" />
+                                                                </Button>
+                                                                <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding DataContext.DeleteTaskCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Padding="6" ToolTip="Delete" Foreground="{DynamicResource MaterialDesignValidationErrorBrush}">
+                                                                    <materialDesign:PackIcon Kind="Delete" Width="18" Height="18" Opacity="0.7" />
+                                                                </Button>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!-- Empty State -->
+                    <TextBlock Grid.Row="0" Text="No tasks found" FontSize="16" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,40" Visibility="{Binding GroupedTasks.Count, Converter={StaticResource IntToVisibilityConverter}, ConverterParameter=inverse}" />
+
+                    <!-- Stats Footer -->
+                    <Border Grid.Row="1" Background="{DynamicResource MaterialDesignBackground}" CornerRadius="0,0,12,12" Padding="16" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,1,0,0">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="SpaceBetween">
+                            <TextBlock Text="{Binding TaskStats}" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding ClearCompletedCommand}" Padding="12,6" FontSize="12" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7">
+                                    <StackPanel Orientation="Horizontal">
+                                        <materialDesign:PackIcon Kind="Broom" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="Clear Completed" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Quick Add Panel (Right Sidebar) -->
+            <Border Grid.Column="1" Width="320" Margin="16,0,0,0" Visibility="{Binding ShowQuickAdd, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Border.Background>
+                    <SolidColorBrush Color="{DynamicResource MaterialDesignPaper}" Opacity="0.95" />
+                </Border.Background>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.1" Direction="-90" />
+                </Border.Effect>
+                <Border.Clip>
+                    <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,320,600" />
+                </Border.Clip>
+
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="{DynamicResource MaterialDesignBackground}" CornerRadius="12,12,0,0" Padding="16" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,0,0,1">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="SpaceBetween">
+                            <TextBlock Text="Quick Add Task" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource MaterialDesignBody}" />
+                            <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding CloseQuickAddCommand}" Padding="4" ToolTip="Close">
+                                <materialDesign:PackIcon Kind="Close" Width="20" Height="20" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.5" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16">
+                        <StackPanel>
+                            <TextBox materialDesign:HintAssist.Hint="Task Title" Text="{Binding NewTaskTitle, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MaterialDesignFloatingHintTextBox}" Margin="0,0,0,12" />
+
+                            <TextBox materialDesign:HintAssist.Hint="Description (optional)" Text="{Binding NewTaskDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MaterialDesignFloatingHintTextBox}" TextWrapping="Wrap" AcceptsReturn="True" Height="80" Margin="0,0,0,12" />
+
+                            <ComboBox ItemsSource="{Binding Subjects}" SelectedItem="{Binding NewTaskSubject}" DisplayMemberPath="Name" Style="{StaticResource MaterialDesignComboBox}" Margin="0,0,0,12" materialDesign:HintAssist.Hint="Subject" />
+
+                            <ComboBox ItemsSource="{Binding PriorityOptions}" SelectedItem="{Binding NewTaskPriority}" Style="{StaticResource MaterialDesignComboBox}" Margin="0,0,0,12" DisplayMemberPath="Name" materialDesign:HintAssist.Hint="Priority" />
+
+                            <DatePicker materialDesign:HintAssist.Hint="Due Date (optional)" SelectedDate="{Binding NewTaskDueDate}" Style="{StaticResource MaterialDesignFloatingHintDatePicker}" Margin="0,0,0,12" />
+
+                            <TextBox materialDesign:HintAssist.Hint="Estimated Minutes (optional)" Text="{Binding NewTaskEstimatedMinutes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MaterialDesignFloatingHintTextBox}" Margin="0,0,0,12" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="2" Background="{DynamicResource MaterialDesignBackground}" CornerRadius="0,0,12,12" Padding="16" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,1,0,0">
+                        <Button Style="{StaticResource MaterialDesignRaisedButton}" Command="{Binding SaveQuickAddCommand}" Padding="16,10" FontSize="14" FontWeight="Medium" HorizontalAlignment="Stretch" Background="{DynamicResource PrimaryHueMidBrush}" BorderBrush="{DynamicResource PrimaryHueMidBrush}" Foreground="White">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <materialDesign:PackIcon Kind="ContentSave" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="Add Task" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

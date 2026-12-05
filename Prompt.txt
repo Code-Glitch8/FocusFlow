@@ -1,0 +1,1444 @@
+# PROJECT: FOCUSFLOW WINDOWS — COMPLETE DESKTOP RECREATION
+
+Act as a senior Windows desktop application engineer, .NET architect, AI integration engineer, browser-extension developer, database engineer, QA engineer, and UI/UX designer.
+
+Your task is to create a complete Windows desktop version of my existing Android application, FocusFlow.
+
+This is not a request to create a simplified productivity application. I want a comprehensive Windows recreation of the existing FocusFlow project, preserving its features, business logic, user workflows, settings, AI capabilities, and visual identity.
+
+The final deliverable MUST include a functional, tested, self-contained Windows executable (.exe).
+
+Do not stop after creating a project plan, architecture document, UI prototype, or partial application. Continue implementing, building, testing, debugging, and packaging until you have a working Release executable.
+
+---
+
+# 1. SOURCE OF TRUTH — EXISTING GITHUB REPOSITORY
+
+Repository:
+
+https://github.com/Code-Glitch8/FocusFlow
+
+Branch: main
+
+Repository: Code-Glitch8/FocusFlow
+
+Before writing code, thoroughly inspect the existing repository.
+
+Important source directories:
+
+- app/src/main/java/com/example/ui/
+- app/src/main/java/com/example/ui/screens/
+- app/src/main/java/com/example/ui/components/
+- app/src/main/java/com/example/domain/
+- app/src/main/java/com/example/ai/
+- app/src/main/java/com/example/data/
+- app/src/main/java/com/example/data/local/
+- app/src/main/java/com/example/data/remote/
+- app/src/main/java/com/example/nativebridge/
+- app/src/main/java/com/example/model/
+- app/src/main/res/
+
+Pay particular attention to:
+
+- FocusFlowViewModel.kt
+- FocusFlowRepository.kt
+- StudyAiService.kt
+- StudyPlanParser.kt
+- StudyCalendarEngine.kt
+- StudyStatsCalculator.kt
+- BlockPolicy.kt
+- EarnedBreakCalculator.kt
+- SessionClock.kt
+- YouTubeUiClassifier.kt
+- SeedData.kt
+- FocusFlowModels.kt
+- SettingsDataStore.kt
+- FirestoreSyncRepository.kt
+- CloudWorkspaceCoordinator.kt
+- LanSyncManager.kt
+
+Inspect every screen, relevant model, service, database entity, settings field, permission flow, and navigation route.
+
+The existing repository contains a native Android Kotlin and Jetpack Compose implementation. The bundled compiled files inside public/assets/aistudio are not the primary source of truth. Use the actual Android application source as the reference.
+
+Do not remove, break, or unnecessarily rewrite the Android application.
+
+The Windows application must be developed as a separate project inside this repository.
+
+Suggested structure:
+
+windows/
+  FocusFlow.sln
+  src/
+    FocusFlow.Desktop/
+    FocusFlow.Core/
+    FocusFlow.Infrastructure/
+    FocusFlow.WindowsServices/
+    FocusFlow.BrowserExtension/
+  tests/
+    FocusFlow.UnitTests/
+    FocusFlow.IntegrationTests/
+
+You may improve this structure if there is a compelling technical reason.
+
+First create a feature-parity audit document:
+
+windows/FEATURE_PARITY.md
+
+List every existing Android feature, the source files implementing it, its Windows equivalent, its implementation status, and how it will be tested.
+
+Do not omit functionality merely because it requires a different Windows implementation.
+
+# 2. TECHNOLOGY STACK
+
+Build a native Windows application.
+
+Preferred stack:
+
+- C#
+- .NET 10 LTS
+- WPF
+- MVVM architecture
+- SQLite for local persistence
+- Entity Framework Core where appropriate
+- Microsoft.Extensions.DependencyInjection
+- Asynchronous services using Tasks and cancellation tokens
+- Secure Windows credential storage using DPAPI or Windows Credential Manager
+- Firebase Authentication and Firestore integration for cloud synchronization
+
+Use supported, maintained dependencies.
+
+Do not make the desktop application a simple website opened in a WebView.
+
+The main application should feel like a polished native Windows product.
+
+Use Windows APIs appropriately for:
+- System tray integration
+- Application detection
+- Background services
+- Notifications
+- Always-on-top floating windows
+- Startup preferences
+- Process monitoring
+- Native messaging with the browser extension
+
+Run with normal user privileges by default. Request administrator permission only for a specific operation that genuinely requires it.
+
+# 3. DESIGN AND USER EXPERIENCE
+
+Recreate the existing FocusFlow visual identity.
+
+The application should look like a premium, modern study productivity application.
+
+Requirements:
+
+- Modern dark interface as the default.
+- Light and System themes.
+- Beautiful sidebar navigation.
+- Smooth transitions and animations.
+- Rounded cards.
+- Consistent spacing.
+- Clean typography.
+- Attractive charts and progress indicators.
+- Excellent desktop layouts at different window sizes.
+- No unfinished or empty placeholder screens.
+- No fake buttons or nonfunctional controls.
+
+Use the existing branding and inspect:
+
+- Existing theme files.
+- FocusFlow logo and icon.
+- Plus Jakarta Sans font.
+- JetBrains Mono font.
+- Existing accent colors and components.
+
+Use Plus Jakarta Sans for general interface text and JetBrains Mono for timers, numerical metrics, and suitable technical elements.
+
+The sidebar should provide:
+
+1. Home
+2. Calendar
+3. Tasks
+4. Focus
+5. Statistics
+6. Settings
+
+Additional screens:
+
+- Subjects and Chapters
+- Widgets and Shortcuts
+- Session Preparation
+- Session Summary
+- Session History
+- App and Website Shield
+- AI and Voice Settings
+- AI Provider Management
+- Backup and Synchronization
+- YouTube Detection Test
+
+The design should adapt naturally to a Windows desktop instead of copying Android navigation bars.
+
+# 4. HOME DASHBOARD
+
+Recreate the Home screen, preserving its existing functionality.
+
+Include:
+
+## Main dashboard
+
+- Welcome/dashboard area.
+- Today's date.
+- Current focus session information.
+- Today's progress.
+- Focus time metrics.
+- Today's task completion.
+- Chapters studied this week.
+- Recent focus sessions.
+- Study motivation quote.
+- Full statistics shortcut.
+- Calendar shortcut.
+- Widgets and shortcuts.
+- Customizable dashboard layout.
+
+## Today's To-Do widget
+
+Show:
+
+- Tasks scheduled for today.
+- Completed tasks.
+- Pending tasks.
+- Overdue tasks.
+- Remaining tasks.
+- Estimated time where available.
+- Subtask progress.
+- Dictation shortcut.
+- Open Today shortcut.
+
+Preserve the ability to carry over incomplete tasks from earlier dates.
+
+## Quick Study Start
+
+This is an important feature.
+
+Allow the user to type or speak a study plan.
+
+Examples:
+
+- Study Mathematics and solve quadratic equation problems for 45 minutes.
+- Complete 20 Physics PYQs and revise notes.
+- Study Chemistry for one hour.
+- Finish two chapters of Mathematics.
+
+The application should:
+
+1. Capture the text or voice transcript.
+2. Identify the subject.
+3. Identify chapters when possible.
+4. Extract concrete study tasks.
+5. Estimate a sensible session duration.
+6. Display the extracted tasks.
+7. Let the user adjust the duration.
+8. Start the focus session.
+
+Preserve the current behavior of automatically starting a plan with an explicitly detected duration after its short countdown, with the ability to pause and adjust it.
+
+When no duration is given, ask the user how long they want to study rather than silently inventing a fixed timer.
+
+Include:
+- Start now.
+- Pause auto-start.
+- Adjust duration.
+- Add/remove tasks.
+- Start focus.
+- Voice dictation.
+- Custom session planner.
+
+Never invent chapters or study objectives that were not provided by the user or grounded in existing subject information.
+
+# 5. FOCUS ENGINE
+
+The Focus Engine is the most important component.
+
+Port the existing domain logic instead of creating an unrelated timer.
+
+Support both modes:
+
+## Timed Focus
+
+- Customizable duration.
+- Default Focus 25 shortcut.
+- Custom session labels.
+- Selected subjects.
+- Selected chapters.
+- Multiple session tasks.
+- Adjustable duration.
+- Live remaining-time display.
+
+## Open-Ended Focus
+
+- No fixed completion time.
+- Display elapsed time.
+- Manual session completion.
+- Same strict shielding and task-management features.
+
+## Strict Focus Shield
+
+Support:
+
+- Strict mode by default.
+- Optional relaxed sessions.
+- Strict mode selection during session preparation.
+- Confirmation before early session exit.
+- An explicit exit confirmation flow.
+- Preserve the existing task and session state when exiting.
+- An unobtrusive explanation of why an early exit requires confirmation.
+
+Never disable Windows security tools, Task Manager, system settings, accessibility features, or emergency access. Strict mode should enforce study rules without making the operating system inaccessible.
+
+## Focus session tasks
+
+Allow:
+
+- Adding tasks.
+- Removing tasks.
+- Marking tasks complete.
+- Marking tasks incomplete.
+- Showing estimated minutes.
+- Tracking completed-task count.
+- Adding tasks while a session is running.
+- Displaying remaining tasks.
+- Associating tasks with subjects and chapters.
+
+## Earned Study Breaks
+
+Port EarnedBreakCalculator.kt faithfully.
+
+The existing defaults are:
+
+- One completed task earns one short break.
+- Short break: 5 minutes.
+- Three completed tasks earn one long break.
+- Long break: 15 minutes.
+
+Preserve the existing priority rule: when a task milestone qualifies for a long break, it should not incorrectly award both a short and long break for that same milestone.
+
+Support:
+
+- Enable/disable earned breaks.
+- Configure task thresholds.
+- Configure break durations.
+- Show earned breaks.
+- Show available breaks.
+- Track breaks already used.
+- Start short breaks.
+- Start long breaks.
+- End breaks early.
+- Resume the focus session after the break.
+
+The break system must be based on completed session tasks, not simply elapsed time.
+
+## Session lifecycle
+
+Preserve:
+
+- Start session.
+- Pause/resume where supported by current business logic.
+- Start break.
+- End break.
+- Complete session.
+- Confirm early exit.
+- Save completed sessions.
+- Abandoned session handling.
+- Session summary.
+- Session history.
+
+The timer must continue correctly when the dashboard is minimized or hidden.
+
+Persist active session timestamps so that closing and reopening the dashboard does not reset the timer.
+
+# 6. WINDOWS FLOATING FOCUS TIMER
+
+Recreate the Android floating timer assistant as a native Windows feature.
+
+The Android project already has FloatingOverlayManager and a focus timer background service. Implement a proper Windows equivalent.
+
+Requirements:
+
+- Draggable floating circle.
+- Always-on-top option.
+- Current remaining/elapsed time.
+- Focus or break status.
+- Expandable task checklist.
+- Mark tasks complete directly from the floating panel.
+- Show available breaks.
+- Quick break action.
+- Open full dashboard action.
+- Smooth expand/collapse animation.
+- Hide/show control.
+- Optional automatic startup with Windows.
+- Persistent state while the main dashboard is hidden.
+
+The floating circle should become less visually intrusive after inactivity, similar to the current Android implementation.
+
+The dashboard window closing should not accidentally terminate an active focus session.
+
+Add a system tray icon with:
+
+- Open FocusFlow.
+- Current session status.
+- Show/hide floating timer.
+- Start quick focus.
+- Stop/exit application.
+
+Do not terminate the background focus engine just because the main window is closed.
+
+# 7. SESSION PREPARATION AND SAVED PRESETS
+
+Recreate SessionPrepScreen.
+
+Include:
+
+- Session label.
+- Timed/open-ended mode.
+- Custom minutes.
+- Strict Focus Shield toggle.
+- Launch minimized/floating-circle mode.
+- Subject selection.
+- Chapter selection.
+- Multiple subjects.
+- Multiple chapters.
+- Chapter search.
+- Session tasks.
+- AI task breakdown.
+- Local task extraction.
+- Voice dictation.
+- Include existing pending To-Do tasks.
+- Add manual tasks.
+- Estimated task durations.
+- Save current configuration as a preset.
+
+Preserve saved presets:
+
+- Create preset.
+- Rename preset.
+- Edit preset.
+- Delete preset.
+- Load preset.
+- Save task list with preset.
+- Save mode, duration, subjects, chapters, and strict settings.
+
+# 8. TASK MANAGEMENT
+
+Recreate TasksScreen.
+
+Provide two major views:
+
+- Today
+- All Tasks
+
+Support:
+
+- Manual task creation.
+- AI-generated tasks.
+- Voice-created tasks.
+- Task titles.
+- Optional estimated duration.
+- Subject association.
+- Chapter association.
+- Subtasks.
+- Task completion.
+- Pending/done filters.
+- Edit task.
+- Delete task.
+- Duration adjustment.
+- Mark subtask complete/incomplete.
+- Daily task generation.
+- Carryover of unfinished tasks.
+- Overdue-task indicators.
+- Dismiss leftover reminders.
+- Optional task time estimates.
+- Start a focus session directly from an individual task.
+
+Daily To-Do dictation must preserve the user's actual request.
+
+For example, if the user says:
+
+"Revise physics notes, solve 30 chemistry PYQs and call my mentor."
+
+Create three separate tasks.
+
+Only assign durations when the user provides a duration or a countable workload from which the existing application logic can reasonably estimate work.
+
+Do not force every task to have a timer.
+
+# 9. SUBJECTS AND CHAPTERS
+
+Recreate SubjectsScreen.
+
+Preserve existing seeded subjects:
+
+- Mathematics
+- Physics
+- Chemistry
+- Biology
+- Other
+
+Preserve the existing Class 11 chapter catalogue from SeedData.kt.
+
+Do not replace the existing catalogue with an invented syllabus.
+
+Features:
+
+- Subject list.
+- Chapter list.
+- Expand/collapse subjects.
+- Add custom subject.
+- Rename subject.
+- Delete custom subject.
+- Add chapter.
+- Rename chapter.
+- Delete chapter.
+- Chapter confidence/self-rating.
+- Associate study tasks and sessions with subjects and chapters.
+- Progress per chapter.
+- Study time per subject.
+
+Preserve the existing domain relationships.
+
+Deleting or renaming an item must not silently corrupt historical study records.
+
+# 10. STUDY CALENDAR AND AI PLANNER
+
+Recreate CalendarScreen and StudyCalendarEngine.
+
+This is a major feature, not an ordinary calendar widget.
+
+Support:
+
+- Monthly calendar.
+- Agenda view.
+- Daily schedule.
+- Study events.
+- Study goals.
+- Target quantities.
+- Task distribution across dates.
+- Natural-language study planning.
+- Voice calendar input.
+- AI-generated schedules.
+- Holiday handling.
+- Date overrides.
+- Rescheduling.
+- Deleting calendar events.
+- Starting a study session from a calendar event.
+- Upcoming agenda.
+- Monthly overview.
+- School and PW scheduling.
+
+## AI Calendar Planner
+
+Allow users to describe plans naturally.
+
+Examples:
+
+- I need to complete 140 Physics PYQs in 7 days.
+- Friday is off.
+- Tomorrow is a holiday.
+- I have Mathematics on Monday and Wednesday.
+- Schedule Chemistry revision over the next five days.
+
+The system should:
+
+1. Parse the request.
+2. Understand dates and durations.
+3. Identify subjects and workloads.
+4. Distribute study goals over appropriate days.
+5. Preserve holidays and protected commitments.
+6. Add appropriate rest/buffer time.
+7. Display a preview.
+8. Let the user modify it.
+9. Save the schedule.
+
+Do not silently overwrite existing commitments.
+
+## School and PW schedules
+
+Inspect existing calendar logic and reproduce:
+
+- School classes.
+- PW live classes.
+- Protected schedule blocks.
+- Rest/restart buffers.
+- Study sessions.
+- Revision events.
+- Holidays.
+- Rescheduled events.
+
+Support marking days off and restoring School/PW schedules.
+
+Preserve the India-specific holiday logic and the Asia/Kolkata timezone behavior from the existing implementation.
+
+Do not assume the user's Windows timezone is UTC or interpret dates incorrectly.
+
+Use explicit local-date handling and appropriate timezone conversion.
+
+# 11. STATISTICS AND HISTORY
+
+Recreate StatisticsScreen, HistoryScreen, and SessionSummaryScreen.
+
+Statistics should include:
+
+- Lifetime focus time.
+- Today's focus time.
+- Last seven days' focus time.
+- Completed tasks.
+- Pending tasks.
+- Total sessions.
+- Focus activity chart.
+- Daily/weekly trends.
+- Time by subject.
+- Chapter progress.
+- Chapter confidence.
+- Study consistency.
+- Completed session history.
+
+Use the existing StudyStatsCalculator as the logic reference.
+
+## Session History
+
+Show completed and previous sessions.
+
+Allow users to:
+
+- Open session summaries.
+- Inspect tasks.
+- Inspect focus and break duration.
+- See subjects and chapters.
+- Edit supported session details.
+- Delete sessions with confirmation.
+
+## AI Session Reflection
+
+Recreate AI session summaries.
+
+Generate reflections using actual session facts:
+
+- Session duration.
+- Tasks completed.
+- Tasks remaining.
+- Subjects studied.
+- Chapters covered.
+- Breaks taken.
+
+Support regenerate, loading state, errors, and provider identification.
+
+AI must not invent accomplishments or claim that unfinished tasks were completed.
+
+# 12. WIDGETS AND SHORTCUTS
+
+Recreate WidgetsScreen and Home dashboard widget functionality.
+
+Default widget concepts include:
+
+- Focus 25.
+- Open focus.
+- Mathematics shortcut.
+- Physics shortcut.
+- Study progress.
+- Smart Plan Studio.
+- Study Calendar.
+
+Allow users to:
+
+- Add a widget.
+- Edit a widget.
+- Delete a widget.
+- Reorder widgets.
+- Reset defaults.
+- Customize titles.
+- Select icon.
+- Select accent color.
+- Choose compact or large size.
+- Configure duration.
+- Configure Timed/Open-Ended mode.
+- Configure strict mode.
+- Assign subject.
+- Add preset tasks.
+
+The Android implementation also has home screen widgets for:
+
+- FocusFlow Timer.
+- Mic Voice Start.
+- Study Calendar.
+- Today's To-Do.
+
+Create Windows equivalents where technically appropriate:
+
+- Desktop dashboard widgets.
+- Floating timer.
+- Quick-start shortcuts.
+- Quick voice-start action.
+- Calendar panel.
+- Today's task panel.
+
+Do not try to copy Android launcher widgets literally. Deliver equivalent native Windows functionality.
+
+# 13. APP AND WEBSITE SHIELD
+
+Recreate BlockingScreen and BlockPolicy.
+
+This should be a first-class module.
+
+Build an App and Website Shield settings page.
+
+Support:
+
+- Blocklist.
+- Allowlist.
+- Custom applications.
+- Application categories.
+- Social applications.
+- Entertainment applications.
+- Games.
+- Tools and other applications.
+- Search applications.
+- Configure whether an app stays blocked during breaks.
+- Block all non-essential apps except allowed apps.
+- YouTube controls.
+- Shield status.
+- Detection status.
+- Permission/status explanations.
+
+The Android catalogue includes examples such as Instagram, TikTok, Snapchat, X, Reddit, Discord, Facebook, Pinterest, Netflix, Twitch, Spotify, Roblox, Minecraft, Chrome, WhatsApp, Telegram, Gmail, and others.
+
+Build a flexible Windows application catalogue and let the user select installed applications or browse to executable files.
+
+## Windows Application Blocking
+
+Create a Windows process-monitoring service.
+
+It should identify selected distracting applications when a focus session is active.
+
+Support:
+
+- Application blocklist.
+- Application allowlist.
+- Strict allowlist mode.
+- Different rules during breaks.
+- Custom executable paths.
+- Clear blocked-app notifications.
+- Transparent enforcement status.
+- Persistent settings.
+
+Use appropriate Windows mechanisms and document their limitations.
+
+Never terminate critical Windows processes.
+
+Always preserve access to:
+- Windows Explorer and the desktop shell.
+- Task Manager.
+- Windows Settings.
+- Windows Security.
+- Accessibility tools.
+- System recovery and emergency access.
+- FocusFlow itself.
+
+Do not implement stealth persistence, security bypasses, kernel-level drivers, or methods that prevent normal system recovery.
+
+The objective is distraction reduction, not locking a user out of their PC.
+
+## Cross-browser website blocking
+
+A Windows desktop application alone cannot reliably intercept every URL and page section across every browser.
+
+Therefore, build a separate Chrome/Chromium browser companion extension.
+
+Support Chrome and Microsoft Edge where technically compatible.
+
+Use Manifest V3.
+
+The extension should provide:
+
+- URL blocking.
+- Domain blocking.
+- Custom website blocklist.
+- Website allowlist.
+- Focus session synchronization.
+- Timed blocking rules.
+- Break-aware exceptions.
+- Immediate blocked-page display.
+- YouTube-specific filtering.
+- Shorts detection.
+- Hiding distractions inside supported pages.
+
+Use Chrome declarativeNetRequest for suitable navigation and network rules.
+
+Use content scripts for page-specific UI modifications.
+
+Use a native messaging host to communicate with the Windows application.
+
+The Windows installer should support registering the native messaging host. Provide clear instructions for enabling/loading the unpacked extension if it is not distributed through a browser store.
+
+Native messaging reference:
+https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
+
+The extension should remain secure and should only accept messages from its explicitly registered extension origin.
+
+## YouTube-specific functionality
+
+This functionality is particularly important.
+
+Preserve these existing settings:
+
+1. Block the entire YouTube application/site.
+2. Keep YouTube blocked during breaks.
+3. Block Shorts only.
+4. Skip the YouTube Home feed.
+5. Keep regular videos and search available when Shorts-only mode is active.
+6. Shorts blocking modes:
+   - Off.
+   - During sessions.
+   - Always.
+
+Also support hiding distracting sections such as:
+
+- Recommendations.
+- Suggested videos.
+- Shorts shelves.
+- Shorts navigation.
+- Related-video distractions.
+- Other configurable YouTube feed sections.
+
+The user should be able to configure the level of YouTube restriction.
+
+Do not break ordinary video playback when the user has selected Shorts-only blocking.
+
+YouTube changes frequently, so make selectors and rules maintainable. Test both initial page loads and dynamically loaded content.
+
+## Blocked screen
+
+Use FocusFlow branding.
+
+For a blocked destination, display a clear FocusFlow shield page with the message:
+
+"You should be studying right now."
+
+Provide a Close action.
+
+Do not put distracting links or recommendations on this page.
+
+A user should still be able to exit a focus session using the explicit session-exit flow in the main Windows app.
+
+## System-wide website filtering
+
+Investigate whether a reliable optional domain-level Windows filter is practical.
+
+If implemented, make its scope explicit, obtain appropriate user consent, use elevated permissions only when necessary, keep backups, and provide reliable rollback.
+
+Remember:
+
+- Browser extensions can filter URL paths and page sections.
+- Hosts-file/domain filtering can filter domains but cannot distinguish individual URL paths.
+- Do not advertise domain-level filtering as full URL filtering.
+- Do not claim universal website blocking when a browser or application is outside the enforcement mechanism.
+
+Provide accurate capability indicators in the UI.
+
+# 14. AI PROVIDER SYSTEM — IMPORTANT
+
+Recreate the existing AI provider system.
+
+Do not remove or simplify FreeLLMAPI support.
+
+The existing Android implementation supports:
+
+1. Built-in Gemini AI through Firebase AI Logic.
+2. OpenAI.
+3. Custom Gemini API.
+4. OpenRouter.
+5. FreeLLMAPI.
+6. OpenAI-compatible custom providers.
+
+The Windows application must support these provider types where their authentication and API contracts allow.
+
+## FreeLLMAPI integration
+
+This is a required feature.
+
+Implement actual FreeLLMAPI API integration, not a mock interface.
+
+Support:
+
+Base URL:
+http://localhost:3001/v1
+
+Default model:
+auto
+
+Supported routing modes:
+
+- auto
+- auto:fast
+- auto:smart
+- auto:reliable
+
+Support the existing FreeLLMAPI endpoints:
+
+GET /v1/models
+
+POST /v1/chat/completions
+
+Support:
+
+- FreeLLMAPI token configuration.
+- Bearer token authentication when configured.
+- Custom Base URL.
+- Optional model selection.
+- Automatic routing.
+- Fast routing.
+- Smart routing.
+- Reliable routing.
+- Fetch models.
+- Test connection.
+- HTTP error handling.
+- Timeout handling.
+- Empty-response handling.
+- Model identification from response headers.
+- Compatibility with providers that reject response_format.
+
+Preserve support for relevant response headers such as:
+
+- x-freellmapi-model
+- x-model
+- x-freellmapi-provider
+
+When the upstream API does not accept JSON response formatting, retry without response_format and validate the returned JSON locally.
+
+Never claim the connection succeeded until a real test request succeeds.
+
+Do not confuse FreeLLMAPI with OpenRouter. They are separate providers.
+
+Never insert a made-up API endpoint or hardcoded API key.
+
+## Provider management screen
+
+Implement:
+
+- Add provider.
+- Edit provider.
+- Delete provider.
+- Activate provider.
+- Test provider.
+- Fetch model list.
+- Select model.
+- Custom provider name.
+- Base URL.
+- Model/routing mode.
+- API key/token.
+- Connection status.
+- Error details.
+- Active provider indicator.
+
+Store API secrets securely using Windows Credential Manager or DPAPI.
+
+Do not store API tokens in plaintext in source files, GitHub, logs, exported backups, or ordinary settings JSON.
+
+Do not commit secrets or real API keys.
+
+## AI functionality
+
+The AI service must support:
+
+- Study-plan extraction.
+- Daily To-Do extraction.
+- Task breakdown.
+- Subject/chapter grounding.
+- AI study calendar planning.
+- Session reflections.
+- Provider connection testing.
+
+Retain the existing offline parser as a fallback.
+
+When the internet is unavailable, the API quota is exhausted, a provider fails, or the response is malformed:
+
+1. Detect the failure.
+2. Show an understandable status.
+3. Use the local StudyPlanParser-equivalent where possible.
+4. Preserve user input.
+5. Do not lose tasks.
+6. Never invent completion states.
+
+AI requests should use structured JSON where appropriate and validate the result before saving.
+
+# 15. VOICE INPUT
+
+Recreate voice functionality from the existing Android project.
+
+Inspect:
+
+- VoiceInputManager.kt
+- QuickVoiceFocusActivity.kt
+- MicFocusWidgetProvider.kt
+- StudyAiService.kt
+
+Windows features:
+
+- Microphone permission handling.
+- Speech-to-text input.
+- Voice-created study plans.
+- Voice-created daily To-Do lists.
+- Voice-start focus sessions.
+- Voice calendar planning.
+- Start/stop listening.
+- Listening indicator.
+- Partial transcript where supported.
+- Error handling.
+- Manual text fallback.
+
+Provide a preference for offline voice recognition where supported by the selected Windows speech engine.
+
+Do not silently send microphone recordings to a cloud provider.
+
+Clearly distinguish local recognition from API-powered recognition.
+
+Preserve the same study-plan parsing and task-grounding behavior as the Android version.
+
+# 16. OPTIONAL SNAPGPT COMPANION INTEGRATION
+
+The existing Android implementation allows an optional SnapGPT companion app launch when a focus session starts.
+
+Build an equivalent configurable Windows companion launch feature.
+
+Allow the user to:
+
+- Enable/disable automatic launch.
+- Configure an executable path or supported application target.
+- Test the launch.
+- Handle missing applications gracefully.
+
+Do not hardcode Android package names as Windows executable paths.
+
+# 17. DATA STORAGE AND BACKUP
+
+The Android implementation uses Room for local data and DataStore for preferences.
+
+Create an equivalent local-first Windows data layer.
+
+Use SQLite.
+
+Preserve the relationships between:
+
+- Subjects.
+- Chapters.
+- Study tasks.
+- Subtasks.
+- Focus sessions.
+- Session tasks.
+- Session chapters.
+- Presets.
+- Preset tasks.
+- Blocked applications.
+- Allowed applications.
+- Break settings.
+- Session summaries.
+- Dashboard widgets.
+- Study goals.
+- Calendar events.
+- Recurring classes.
+- Settings.
+- AI provider profiles.
+
+Features:
+
+- Local persistence.
+- Automatic saving.
+- Safe database migrations.
+- JSON database export.
+- JSON backup restore.
+- Settings export.
+- Settings import.
+- Clear study data with confirmation.
+- Data integrity validation.
+
+Imported data must be validated before replacing existing data.
+
+Never silently erase user data during migration.
+
+# 18. FIREBASE CLOUD SYNCHRONIZATION
+
+The Android application already implements Google authentication and Firestore cloud synchronization.
+
+Inspect the current Firebase models, repositories, security rules, and CloudWorkspaceCoordinator.
+
+Recreate the same logical data model in Windows.
+
+Support:
+
+- Google sign-in.
+- Google sign-out.
+- User-specific workspace.
+- Firestore synchronization.
+- Sync status.
+- Sync now.
+- Bidirectional synchronization.
+- Conflict handling.
+- Offline changes.
+- Cloud error handling.
+- Sync retry.
+- Last synchronized timestamp.
+
+The Android and Windows versions should be capable of accessing the same user's workspace.
+
+Preserve existing Firestore collection/document semantics wherever practical.
+
+Do not make a new incompatible cloud data model without a migration strategy.
+
+Use user authentication and Firestore security rules.
+
+Never embed a Firebase service-account private key or privileged administrative credential in the desktop executable.
+
+If a particular Firebase feature cannot safely be used directly from the desktop, implement it through a properly authenticated supported API or clearly document the limitation.
+
+Local-only mode must remain usable even when Firebase sign-in is unavailable.
+
+# 19. SAME-WIFI LAN SYNCHRONIZATION
+
+Inspect LanSyncManager.kt.
+
+Preserve the idea of local peer synchronization.
+
+Windows should be able to:
+
+- Host a sync session.
+- Discover compatible FocusFlow devices on the same Wi-Fi network.
+- Display discovered peers.
+- Pair through a pairing code.
+- Synchronize study tasks.
+- Synchronize focus sessions.
+- Synchronize calendar events.
+- Synchronize supported preferences.
+- Display the last synchronized peer and timestamp.
+
+Preserve compatibility with the Android peer protocol wherever possible.
+
+Do not expose the local sync service to the public internet.
+
+Use secure pairing and validate the peer and payload before accepting changes.
+
+# 20. SETTINGS
+
+Recreate SettingsScreen and AI/data settings.
+
+The settings interface should include:
+
+## Appearance and behavior
+
+- Dark theme.
+- Light theme.
+- System theme.
+- Floating timer setting.
+- Strict Shield default.
+- Startup behavior.
+
+## Workspace and protection
+
+- App and Website Shield.
+- Blocklists and allowlists.
+- YouTube controls.
+- Break rules.
+- Windows protection status.
+
+## AI, Voice and Companion
+
+- Offline voice preference.
+- Automatic session summaries.
+- AI provider settings.
+- FreeLLMAPI.
+- Companion application launch.
+
+## Subjects and syllabus
+
+- Customize subjects.
+- Customize chapters.
+- Chapter confidence.
+
+## Dashboard widgets
+
+- Add/edit/reorder/reset dashboard widgets.
+
+## Backup and synchronization
+
+- JSON backup/export.
+- Restore backup.
+- Export/import settings.
+- Local Wi-Fi synchronization.
+- Pairing code.
+- Discover peers.
+- Sync now.
+
+Include a clear danger zone for deleting study data, requiring explicit confirmation.
+
+# 21. DATA MODEL AND BUSINESS LOGIC PARITY
+
+Do not rewrite the business logic casually.
+
+Before porting each domain module, understand its behavior.
+
+Create tested Windows equivalents for:
+
+- StudyPlanParser.
+- StudyCalendarEngine.
+- StudyStatsCalculator.
+- BlockPolicy.
+- EarnedBreakCalculator.
+- SessionClock.
+- YouTubeUiClassifier where applicable.
+
+Preserve the following important rules:
+
+- Task completion controls earned breaks.
+- Long-break milestones take precedence over short-break milestones.
+- User-specified duration takes precedence over automatic estimates.
+- Unspecified task durations remain optional where appropriate.
+- Study plans must not invent unsupported subjects or chapters.
+- Focus-session timestamps must remain accurate.
+- Calendar planning must honor existing protected commitments.
+- Historical records must remain intact.
+- Session summaries must be grounded in actual data.
+- Block rules must account for focus/break state and allowlists.
+
+Do not simply reproduce the same screen names with empty functionality.
+
+# 22. CHROME EXTENSION PROJECT
+
+Create the browser extension as a separate, maintainable project.
+
+Suggested structure:
+
+windows/src/FocusFlow.BrowserExtension/
+
+Include:
+
+- manifest.json
+- background service worker
+- content scripts
+- rules configuration
+- blocked page
+- extension settings
+- native messaging bridge
+- build/documentation files
+
+Features:
+
+- YouTube Shorts filtering.
+- YouTube Home feed hiding.
+- Recommendation hiding.
+- Custom website rules.
+- Focus session synchronization.
+- Strict mode integration.
+- Break-aware rules.
+- Custom blocked screen.
+- Clear browser status.
+
+The extension must fail safely and clearly when the Windows companion is unavailable.
+
+It should cache the last valid focus restrictions so that a temporary communication failure does not silently disable existing rules.
+
+Use explicit allowed origins and validate every native message.
+
+Document how to install the extension and connect it with the Windows desktop application.
+
+# 23. APPLICATION SECURITY AND RELIABILITY
+
+Requirements:
+
+- Never store API keys in plaintext.
+- Do not log access tokens.
+- Validate all imported data.
+- Use secure HTTPS connections for cloud APIs.
+- Validate external API responses.
+- Use reasonable network timeouts.
+- Handle offline operation.
+- Handle quota exhaustion.
+- Prevent duplicate tasks during retries.
+- Prevent accidental duplicate focus sessions.
+- Handle app restarts.
+- Provide recoverable database migrations.
+- Use least-privilege permissions.
+- Do not interfere with Windows security or recovery features.
+- Show clear permission explanations.
+
+The focus timer must not accidentally reset after application crashes or computer restarts.
+
+# 24. TESTING REQUIREMENTS
+
+Create real tests.
+
+Do not treat a successful compilation as proof that the application works.
+
+## Unit tests
+
+Test:
+
+- SessionClock.
+- EarnedBreakCalculator.
+- StudyPlanParser.
+- Daily To-Do parser.
+- StudyStatsCalculator.
+- Calendar scheduling.
+- Subject/chapter matching.
+- Focus task completion.
+- BlockPolicy.
+- Provider configuration.
+- JSON backup/import.
+- Data migrations.
+
+## Integration tests
+
+Test:
+
+- SQLite persistence.
+- Application restart recovery.
+- AI provider connection.
+- FreeLLMAPI requests.
+- API failure fallback.
+- Model fetching.
+- Firestore synchronization where credentials are available.
+- LAN peer synchronization.
+- Native messaging.
+- Chrome/Edge extension communication.
+- Process detection.
+- Focus session enforcement.
+- Floating timer.
+- Desktop notifications.
+
+## UI testing
+
+Verify every navigation destination.
+
+Verify that buttons perform their advertised action.
+
+Verify that forms save data.
+
+Verify that the timer updates.
+
+Verify the blocked-page experience.
+
+Verify that session completion saves accurate statistics.
+
+Do not leave placeholder functionality.
+
+If a particular integration requires credentials or hardware unavailable in the test environment, provide a real implementation and clearly report the integration test limitation rather than faking a successful test.
+
+# 25. WINDOWS BUILD AND EXECUTABLE DELIVERY — MANDATORY
+
+This section is a hard requirement.
+
+I want an actual executable file, not just project source code.
+
+Create a Release build targeting:
+
+Windows 10/11 64-bit (win-x64).
+
+Use a self-contained publish configuration.
+
+Preferred publishing settings:
+
+- Configuration: Release
+- Runtime Identifier: win-x64
+- Self-contained: true
+- PublishSingleFile: true
+
+The final app must not require the user to separately install .NET.
+
+Produce:
+
+1. FocusFlow.exe — self-contained Windows executable.
+2. FocusFlow-Setup.exe — Windows installer, if the installer packaging tool is available.
+3. FocusFlow-Chrome-Extension.zip — browser extension package.
+4. README-WINDOWS.md — installation, permissions, AI provider configuration, and usage instructions.
+5. FEATURE_PARITY.md — implementation and testing status.
+
+Place the final files in:
+
+artifacts/windows/
+
+The primary executable must be:
+
+artifacts/windows/FocusFlow.exe
+
+The installer must be:
+
+artifacts/windows/FocusFlow-Setup.exe
+
+If the installer cannot be produced, still deliver the functioning portable executable and clearly explain the packaging limitation.
+
+The installer should install the app, create shortcuts, configure supported startup behavior, and register the native messaging host when the user chooses to install the browser integration.
+
+Do not include real credentials in the installer.
+
+# 26. FINAL QUALITY GATE
+
+Before declaring completion, perform the following:
+
+1. Inspect the full existing Android application.
+2. Complete FEATURE_PARITY.md.
+3. Implement the Windows architecture.
+4. Implement all major screens.
+5. Port the business logic.
+6. Implement local persistence.
+7. Implement AI providers.
+8. Implement FreeLLMAPI.
+9. Implement voice input.
+10. Implement calendar and task management.
+11. Implement the focus and earned-break engine.
+12. Implement Windows application protection.
+13. Implement the browser extension.
+14. Implement floating timer and system tray behavior.
+15. Implement backup and synchronization.
+16. Run unit and integration tests.
+17. Build the Release application.
+18. Test the generated executable.
+19. Fix errors and rebuild.
+20. Verify that the final artifacts actually exist.
+
+The final executable must launch and display the real FocusFlow application.
+
+Do not produce an executable that is merely a launcher, placeholder, or web link.
+
+Do not declare a feature complete merely because its UI exists.
+
+Maintain a clear list of:
+- Implemented features.
+- Tested features.
+- Features requiring external credentials.
+- Platform-specific limitations.
+- Known bugs, if any.
+
+If a test fails, investigate and fix it rather than hiding the failure.
+
+Do not stop after the first successful build if important features are still incomplete.
+
+# 27. FINAL RESPONSE
+
+When finished, provide:
+
+- Summary of the completed Windows application.
+- Feature parity report.
+- AI providers supported.
+- FreeLLMAPI test status.
+- Chrome extension status.
+- Cloud and local sync status.
+- Unit and integration test results.
+- Release build status.
+- Exact executable location.
+- Exact installer location, if produced.
+- Extension ZIP location.
+- Known limitations, if any.
+
+Most importantly, provide the actual FocusFlow.exe.
+
+Do not just tell me which commands I should run. Execute the build and verify the resulting executable in the current development environment.
+
+The final objective is a complete, polished, functional FocusFlow Windows application that preserves the existing Android app's features and can be installed and used on my Windows PC.
+
+START BY AUDITING THE EXISTING REPOSITORY, THEN IMPLEMENT THE COMPLETE APPLICATION. DO NOT STOP AT THE PLANNING STAGE.

@@ -1,0 +1,14 @@
+D:\FocusFlow\windows\FocusFlow.Core\bin\Debug\net10.0\FocusFlow.Core.deps.json
+D:\FocusFlow\windows\FocusFlow.Core\bin\Debug\net10.0\FocusFlow.Core.dll
+D:\FocusFlow\windows\FocusFlow.Core\bin\Debug\net10.0\FocusFlow.Core.pdb
+D:\FocusFlow\windows\FocusFlow.Core\bin\Debug\net10.0\FocusFlow.Core.xml
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.csproj.AssemblyReference.cache
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.GeneratedMSBuildEditorConfig.editorconfig
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.AssemblyInfoInputs.cache
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.AssemblyInfo.cs
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.csproj.CoreCompileInputs.cache
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.dll
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\refint\FocusFlow.Core.dll
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.xml
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\FocusFlow.Core.pdb
+D:\FocusFlow\windows\FocusFlow.Core\obj\Debug\net10.0\ref\FocusFlow.Core.dll

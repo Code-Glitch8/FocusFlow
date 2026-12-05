@@ -1,0 +1,407 @@
+<UserControl x:Class="FocusFlow.Desktop.Views.WidgetsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:local="clr-namespace:FocusFlow.Desktop.Views"
+             xmlns:vm="clr-namespace:FocusFlow.Desktop.ViewModels"
+             xmlns:md="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:converters="clr-namespace:FocusFlow.Desktop.Converters"
+             mc:Ignorable="d"
+             d:DesignHeight="800" d:DesignWidth="1200"
+             Background="{DynamicResource MaterialDesignPaper}">
+
+    <UserControl.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+        <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter"/>
+
+        <DataTemplate x:Key="AvailableWidgetTemplate">
+            <Border Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Padding="16"
+                    Margin="0,8,0,0"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                    Cursor="Hand"
+                    BorderThickness="2"
+                    BorderBrush="{Binding IsEnabled, Converter={StaticResource BoolToAccentBrushConverter}, ConverterParameter='inverse'}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Icon -->
+                    <Border Grid.Column="0"
+                            Width="48" Height="48"
+                            CornerRadius="24"
+                            Background="{Binding Category, Converter={StaticResource CategoryToBrushConverter}}"
+                            VerticalAlignment="Center">
+                        <md:PackIcon Kind="{Binding Icon}"
+                                     Width="24" Height="24"
+                                     Foreground="White"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"/>
+                    </Border>
+
+                    <!-- Info -->
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}"
+                                   FontSize="16"
+                                   FontWeight="Medium"/>
+                        <TextBlock Text="{Binding Description}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                   Margin="0,4,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Border Background="{DynamicResource MaterialDesignBackground}"
+                                    CornerRadius="4"
+                                    Padding="4,2">
+                                <TextBlock Text="{Binding Category}"
+                                           FontSize="10"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource MaterialDesignBody}"/>
+                            </Border>
+                            <TextBlock Text=" • "
+                                       Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                       Margin="8,0"/>
+                            <TextBlock Text="{Binding DefaultSize}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Action -->
+                    <Button Grid.Column="2"
+                            Style="{StaticResource MaterialDesignRaisedButton}"
+                            Command="{Binding DataContext.AddWidgetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}"
+                            Content="Add"
+                            Padding="16,8"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding IsEnabled, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter='inverse'}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ActiveWidgetTemplate">
+            <Border Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Padding="12"
+                    Margin="0,8,0,0"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                    BorderThickness="2"
+                    BorderBrush="#388E3C">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Drag Handle -->
+                    <md:PackIcon Grid.Column="0"
+                                 Kind="Drag"
+                                 Width="24" Height="24"
+                                 Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                 VerticalAlignment="Center"
+                                 Cursor="SizeAll"
+                                 ToolTip="Drag to reorder"/>
+
+                    <!-- Icon -->
+                    <Border Grid.Column="1"
+                            Width="40" Height="40"
+                            CornerRadius="20"
+                            Background="{Binding Category, Converter={StaticResource CategoryToBrushConverter}}"
+                            VerticalAlignment="Center"
+                            Margin="8,0,12,0">
+                        <md:PackIcon Kind="{Binding Icon}"
+                                     Width="20" Height="20"
+                                     Foreground="White"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"/>
+                    </Border>
+
+                    <!-- Info -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="{Binding Name}"
+                                   FontSize="14"
+                                   FontWeight="Medium"/>
+                        <TextBlock Text="{Binding DefaultSize}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                    </StackPanel>
+
+                    <!-- Actions -->
+                    <Button Grid.Column="3"
+                            Style="{StaticResource MaterialDesignFlatButton}"
+                            Command="{Binding DataContext.MoveWidgetUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}"
+                            ToolTip="Move Up"
+                            Padding="4">
+                        <md:PackIcon Kind="ChevronUp" Width="20" Height="20"/>
+                    </Button>
+                    <Button Grid.Column="4"
+                            Style="{StaticResource MaterialDesignFlatButton}"
+                            Command="{Binding DataContext.MoveWidgetDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}"
+                            ToolTip="Move Down"
+                            Padding="4">
+                        <md:PackIcon Kind="ChevronDown" Width="20" Height="20"/>
+                    </Button>
+                    <Button Grid.Column="5"
+                            Style="{StaticResource MaterialDesignFlatButton}"
+                            Command="{Binding DataContext.RemoveWidgetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}"
+                            ToolTip="Remove"
+                            Padding="4">
+                        <md:PackIcon Kind="Close" Width="20" Height="20" Foreground="#D32F2F"/>
+                    </Button>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Toolbar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource MaterialDesignCardBackground}"
+                CornerRadius="12"
+                Padding="16"
+                Margin="24,24,24,0"
+                Effect="{DynamicResource MaterialDesignShadowDepth1}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Dashboard Widgets"
+                           FontSize="24"
+                           FontWeight="Bold"
+                           VerticalAlignment="Center"/>
+                <TextBlock Text="Customize your home dashboard"
+                           FontSize="14"
+                           Foreground="{DynamicResource MaterialDesignBodyLight}"
+                           Margin="16,0,0,4"
+                           VerticalAlignment="Center"/>
+
+                <Separator Style="{StaticResource MaterialDesignSeparator}" Margin="24,0,24,0" VerticalAlignment="Center" Width="1"/>
+
+                <!-- Layout Settings -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="Layout:"
+                               FontSize="13"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource MaterialDesignBody}"/>
+                    <ComboBox ItemsSource="{Binding LayoutOptions}"
+                              SelectedItem="{Binding DashboardLayout, Mode=TwoWay}"
+                              Width="120"
+                              Margin="8,0,0,0"
+                              Style="{StaticResource MaterialDesignOutlinedComboBox}"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="Columns:"
+                               FontSize="13"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource MaterialDesignBody}"/>
+                    <ComboBox ItemsSource="{Binding ColumnOptions}"
+                              SelectedItem="{Binding WidgetColumns, Mode=TwoWay}"
+                              Width="80"
+                              Margin="8,0,0,0"
+                              Style="{StaticResource MaterialDesignOutlinedComboBox}"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="Spacing:"
+                               FontSize="13"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource MaterialDesignBody}"/>
+                    <ComboBox ItemsSource="{Binding SpacingOptions}"
+                              SelectedItem="{Binding WidgetSpacing, Mode=TwoWay}"
+                              Width="80"
+                              Margin="8,0,0,0"
+                              Style="{StaticResource MaterialDesignOutlinedComboBox}"/>
+                </StackPanel>
+
+                <CheckBox Content="Show Headers"
+                          IsChecked="{Binding ShowWidgetHeaders, Mode=TwoWay}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,16,0"
+                          Style="{StaticResource MaterialDesignCheckBox}"/>
+
+                <CheckBox Content="Allow Resize"
+                          IsChecked="{Binding AllowWidgetResize, Mode=TwoWay}"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource MaterialDesignCheckBox}"/>
+
+                <Separator Style="{StaticResource MaterialDesignSeparator}" Margin="24,0,24,0" VerticalAlignment="Center" Width="1"/>
+
+                <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        Command="{Binding ResetLayoutCommand}"
+                        Content="Reset to Default"
+                        ToolTip="Restore default widget layout"/>
+
+                <Button Style="{StaticResource MaterialDesignRaisedButton}"
+                        Command="{Binding SaveLayoutCommand}"
+                        Content="Save Layout"
+                        Margin="16,0,0,0"
+                        IsDefault="True"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Main Content -->
+        <Grid Grid.Row="1" Margin="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Active Widgets (Left) -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                    Padding="16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+                        <md:PackIcon Kind="ViewDashboard" Width="24" Height="24" Foreground="#388E3C" VerticalAlignment="Center"/>
+                        <TextBlock Text="Active Widgets"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding ActiveWidgets.Count, StringFormat='({0})'}"
+                                   FontSize="14"
+                                   Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                   Margin="8,0,0,2"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Drag to reorder"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                   Margin="16,0,0,2"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ActiveWidgets}"
+                                      ItemTemplate="{StaticResource ActiveWidgetTemplate}"/>
+                    </ScrollViewer>
+
+                    <!-- Empty State -->
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource MaterialDesignBackground}"
+                            CornerRadius="8"
+                            Padding="32"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Visibility="{Binding ActiveWidgets.Count, Converter={StaticResource IntToVisibilityConverter}, ConverterParameter='inverse'}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <md:PackIcon Kind="Widget" Width="32" Height="32" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                            <TextBlock Text="No active widgets"
+                                       FontSize="16"
+                                       Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                       Margin="12,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Divider -->
+            <Border Grid.Column="1" Width="1" Background="{DynamicResource MaterialDesignDivider}" Margin="8,0"/>
+
+            <!-- Available Widgets (Right) -->
+            <Border Grid.Column="2"
+                    Background="{DynamicResource MaterialDesignCardBackground}"
+                    CornerRadius="12"
+                    Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                    Padding="16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+                        <md:PackIcon Kind="Widgets" Width="24" Height="24" Foreground="#1976D2" VerticalAlignment="Center"/>
+                        <TextBlock Text="Available Widgets"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding AvailableWidgets.Count, StringFormat='({0})'}"
+                                   FontSize="14"
+                                   Foreground="{DynamicResource MaterialDesignBodyLight}"
+                                   Margin="8,0,0,2"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding AvailableWidgets}"
+                                      ItemTemplate="{StaticResource AvailableWidgetTemplate}"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Preview Pane (Bottom) -->
+        <Border Grid.Row="1"
+                Grid.ColumnSpan="3"
+                Background="{DynamicResource MaterialDesignCardBackground}"
+                CornerRadius="12"
+                Effect="{DynamicResource MaterialDesignShadowDepth1}"
+                Margin="24,0,24,24"
+                Padding="16"
+                Height="200"
+                VerticalAlignment="Bottom"
+                Visibility="{Binding SelectedWidget, Converter={StaticResource NullToVisibilityConverter}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+                    <md:PackIcon Kind="Eye" Width="24" Height="24" Foreground="#1976D2" VerticalAlignment="Center"/>
+                    <TextBlock Text="Widget Preview"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding SelectedWidget.Name}"
+                               FontSize="16"
+                               Foreground="{DynamicResource MaterialDesignBody}"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"/>
+                    <Button Style="{StaticResource MaterialDesignFlatButton}"
+                            Command="{Binding ClearSelectionCommand}"
+                            Content="Close"
+                            HorizontalAlignment="Right"
+                            Margin="16,0,0,0"/>
+                </StackPanel>
+
+                <Border Grid.Row="1"
+                        Background="{DynamicResource MaterialDesignBackground}"
+                        CornerRadius="8"
+                        Padding="16">
+                    <TextBlock Text="Widget preview would render here"
+                               FontSize="14"
+                               Foreground="{DynamicResource MaterialDesignBodyLight}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

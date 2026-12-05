@@ -1,0 +1,222 @@
+using FocusFlow.Core.AI;
+using FocusFlow.Core.Domain.Services;
+using FocusFlow.Desktop.Services;
+using FocusFlow.Desktop.ViewModels;
+using FocusFlow.Desktop.Views;
+using FocusFlow.Infrastructure;
+using FocusFlow.Infrastructure.Data;
+using FocusFlow.WindowsServices.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+
+namespace FocusFlow.Desktop;
+
+public partial class App : Application
+{
+    private IHost? _host;
+    private Mutex? _singleInstanceMutex;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        // Single instance enforcement
+        var appName = "FocusFlow_SingleInstance_" + Assembly.GetExecutingAssembly().GetName().Name;
+        _singleInstanceMutex = new Mutex(true, appName, out bool createdNew);
+        if (!createdNew)
+        {
+            MessageBox.Show("FocusFlow is already running.", "FocusFlow", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+
+        var builder = Host.CreateApplicationBuilder(e.Args);
+
+        // Configuration
+        builder.Configuration
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
+            .AddJsonFile($"appsettings.{Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production"}.json", optional: true)
+            .AddEnvironmentVariables()
+            .AddCommandLine(e.Args);
+
+        // Database path
+        var dbDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FocusFlow");
+        Directory.CreateDirectory(dbDirectory);
+        var dbPath = Path.Combine(dbDirectory, "focusflow.db");
+        builder.Configuration["ConnectionStrings:DefaultConnection"] = $"Data Source={dbPath}";
+
+        // Logging
+        builder.Logging.ClearProviders();
+        builder.Logging.AddConsole();
+        builder.Logging.SetMinimumLevel(LogLevel.Information);
+
+        // Services
+        builder.Services.AddInfrastructure(builder.Configuration);
+
+        // Windows Services
+        builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.ProcessMonitorService>();
+        builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.FloatingTimerService>();
+        builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.BreakNotificationService>();
+        builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.LanSyncService>();
+        builder.Services.AddSingleton<FocusFlow.WindowsServices.Services.BackupService>();
+
+        // UI Services
+        builder.Services.AddSingleton<INavigationService, NavigationService>();
+        builder.Services.AddSingleton<IDialogService, DialogService>();
+        builder.Services.AddSingleton<IThemeService, ThemeService>();
+        builder.Services.AddSingleton<ISystemTrayService, SystemTrayService>();
+        builder.Services.AddSingleton<IFloatingWindowService, FloatingWindowService>();
+        builder.Services.AddSingleton<INotificationService, NotificationService>();
+        builder.Services.AddSingleton<IClipboardService, ClipboardService>();
+        builder.Services.AddSingleton<IFilePickerService, FilePickerService>();
+        builder.Services.AddSingleton<IAppInfoService, AppInfoService>();
+        builder.Services.AddSingleton<IKeyboardShortcutService, KeyboardShortcutService>();
+        builder.Services.AddSingleton<IVoiceInputService, VoiceInputService>();
+        builder.Services.AddSingleton<IUpdateService, UpdateService>();
+        builder.Services.AddSingleton<IAnalyticsService, AnalyticsService>();
+
+        // Core Services
+        builder.Services.AddSingleton<ISettingsService, SettingsService>();
+        builder.Services.AddSingleton<ISubjectService, SubjectService>();
+        builder.Services.AddSingleton<ITaskService, TaskService>();
+        builder.Services.AddSingleton<IFocusSessionService, FocusSessionService>();
+        builder.Services.AddSingleton<IAIProviderService, AIProviderService>();
+        builder.Services.AddSingleton<IBlockingService, BlockingService>();
+        builder.Services.AddSingleton<ISyncService, SyncService>();
+        builder.Services.AddSingleton<IBackupService, FocusFlow.Desktop.Services.BackupService>();
+        builder.Services.AddSingleton<IStudyStatsService, StudyStatsService>();
+
+        // ViewModels
+        builder.Services.AddTransient<MainWindowViewModel>();
+        builder.Services.AddTransient<HomeViewModel>();
+        builder.Services.AddTransient<FocusViewModel>();
+        builder.Services.AddTransient<TasksViewModel>();
+        builder.Services.AddTransient<CalendarViewModel>();
+        builder.Services.AddTransient<StatisticsViewModel>();
+        builder.Services.AddTransient<SettingsViewModel>();
+        builder.Services.AddTransient<SubjectsViewModel>();
+        builder.Services.AddTransient<WidgetsViewModel>();
+        builder.Services.AddTransient<SessionPrepViewModel>();
+        builder.Services.AddTransient<SessionSummaryViewModel>();
+        builder.Services.AddTransient<HistoryViewModel>();
+        builder.Services.AddTransient<BlockingViewModel>();
+        builder.Services.AddTransient<AIAssistantViewModel>();
+        builder.Services.AddTransient<BackupRestoreViewModel>();
+
+        _host = builder.Build();
+
+        // Initialize database
+        using (var scope = _host.Services.CreateScope())
+        {
+            var dbInitializer = scope.ServiceProvider.GetRequiredService<FocusFlow.Infrastructure.IDbInitializer>();
+            await dbInitializer.InitializeAsync();
+
+            // Ensure seed data is applied
+            var context = scope.ServiceProvider.GetRequiredService<FocusFlowDbContext>();
+            await SeedData.EnsureSeedDataAsync(context);
+        }
+
+        // Start background services
+        var processMonitor = _host.Services.GetRequiredService<FocusFlow.WindowsServices.Services.ProcessMonitorService>();
+        var floatingTimer = _host.Services.GetRequiredService<FocusFlow.WindowsServices.Services.FloatingTimerService>();
+        var breakNotification = _host.Services.GetRequiredService<FocusFlow.WindowsServices.Services.BreakNotificationService>();
+        var lanSync = _host.Services.GetRequiredService<FocusFlow.WindowsServices.Services.LanSyncService>();
+        var backupService = _host.Services.GetRequiredService<FocusFlow.WindowsServices.Services.BackupService>();
+
+        // Subscribe to floating timer updates
+        floatingTimer.TimerUpdated += OnFloatingTimerUpdated;
+        breakNotification.BreakStateChanged += OnBreakStateChanged;
+        backupService.BackupCompleted += OnBackupCompleted;
+        backupService.BackupFailed += OnBackupFailed;
+
+        // Start the host
+        await _host.StartAsync();
+
+        // Initialize theme
+        var themeService = _host.Services.GetRequiredService<IThemeService>();
+        await themeService.InitializeAsync();
+
+        // Initialize system tray
+        var systemTray = _host.Services.GetRequiredService<ISystemTrayService>();
+        systemTray.Initialize();
+
+        // Show main window
+        var mainWindow = new MainWindow
+        {
+            DataContext = _host.Services.GetRequiredService<MainWindowViewModel>()
+        };
+        mainWindow.Show();
+
+        base.OnStartup(e);
+    }
+
+    protected override async void OnExit(ExitEventArgs e)
+    {
+        // Stop background services
+        if (_host != null)
+        {
+            var floatingTimer = _host.Services.GetService<FocusFlow.WindowsServices.Services.FloatingTimerService>();
+            if (floatingTimer != null)
+                floatingTimer.TimerUpdated -= OnFloatingTimerUpdated;
+
+            var breakNotification = _host.Services.GetService<FocusFlow.WindowsServices.Services.BreakNotificationService>();
+            if (breakNotification != null)
+                breakNotification.BreakStateChanged -= OnBreakStateChanged;
+
+            var backupService = _host.Services.GetService<FocusFlow.WindowsServices.Services.BackupService>();
+            if (backupService != null)
+            {
+                backupService.BackupCompleted -= OnBackupCompleted;
+                backupService.BackupFailed -= OnBackupFailed;
+            }
+
+            await _host.StopAsync(TimeSpan.FromSeconds(5));
+            _host.Dispose();
+        }
+
+        _singleInstanceMutex?.ReleaseMutex();
+        _singleInstanceMutex?.Dispose();
+
+        base.OnExit(e);
+    }
+
+    private void OnFloatingTimerUpdated(FocusFlow.Core.Domain.Models.SessionTimeSnapshot snapshot)
+    {
+        // Update floating window if visible
+        var floatingWindow = _host?.Services.GetService<IFloatingWindowService>();
+        floatingWindow?.UpdateTimer(snapshot);
+    }
+
+    private void OnBreakStateChanged(string sessionId, bool isBreakStarting)
+    {
+        // Show break notification
+        var notificationService = _host?.Services.GetService<INotificationService>();
+        if (isBreakStarting)
+        {
+            notificationService?.ShowBreakStarted(sessionId);
+        }
+        else
+        {
+            notificationService?.ShowBreakEnded(sessionId);
+        }
+    }
+
+    private void OnBackupCompleted(string filePath)
+    {
+        var notificationService = _host?.Services.GetService<INotificationService>();
+        notificationService?.ShowBackupCompleted(filePath);
+    }
+
+    private void OnBackupFailed(string error)
+    {
+        var notificationService = _host?.Services.GetService<INotificationService>();
+        notificationService?.ShowBackupFailed(error);
+    }
+}
