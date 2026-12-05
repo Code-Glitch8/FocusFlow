@@ -151,7 +151,11 @@ public partial class FocusViewModel : BaseViewModel
         SessionNotes = session.Notes;
         SelectedSubject = Subjects.FirstOrDefault(s => s.Id == session.SubjectId?.ToString());
 
-        UpdateTimerDisplay(IsOnBreak ? session.BreakRemainingSeconds : session.RemainingSeconds);
+        UpdateTimerDisplay(IsOnBreak
+            ? session.BreakRemainingSeconds
+            : session.PlannedDurationMinutes.HasValue
+                ? session.RemainingSeconds
+                : (int)Math.Floor(session.ActualDuration?.TotalSeconds ?? 0d));
         UpdateProgress(session);
 
         // Load session tasks
@@ -416,9 +420,12 @@ public partial class FocusViewModel : BaseViewModel
 
                 _currentSession = updatedSession;
                 IsOnBreak = updatedSession.Status == CoreModels.SessionStatus.OnBreak;
-                UpdateTimerDisplay(IsOnBreak
+                var timerSeconds = IsOnBreak
                     ? updatedSession.BreakRemainingSeconds
-                    : updatedSession.RemainingSeconds);
+                    : updatedSession.PlannedDurationMinutes.HasValue
+                        ? updatedSession.RemainingSeconds
+                        : (int)Math.Floor(updatedSession.ActualDuration?.TotalSeconds ?? 0d);
+                UpdateTimerDisplay(timerSeconds);
                 UpdateProgress(updatedSession);
 
                 var snapshot = new CoreModels.SessionTimeSnapshot(

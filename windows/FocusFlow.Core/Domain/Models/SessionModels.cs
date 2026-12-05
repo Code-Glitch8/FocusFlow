@@ -63,12 +63,9 @@ public record SessionTimeSnapshot(
     {
         get
         {
-            if (RemainingMs.HasValue)
-            {
-                var ts = TimeSpan.FromMilliseconds(RemainingMs.Value);
-                return ts.ToString(@"mm\:ss");
-            }
-            return "--:--";
+            // Timed sessions show remaining focus time; open-ended sessions show elapsed time.
+            var milliseconds = RemainingMs ?? FocusElapsedMs;
+            return FocusFlow.Core.Domain.Services.SessionClock.FormatClock(milliseconds);
         }
     }
 
