@@ -79,11 +79,33 @@ public class FocusSession
     public long? BreakEndsAt { get; set; }
     public string BreakConfigJson { get; set; } = string.Empty;
 
-    // Computed properties to match Entity
+    // Computed properties share the persisted session clock semantics with the entity model.
     public TimeSpan? PlannedDuration => PlannedDurationMinutes.HasValue ? TimeSpan.FromMinutes(PlannedDurationMinutes.Value) : null;
-    public TimeSpan? ActualDuration => EndedAt.HasValue ? EndedAt.Value - StartedAt : null;
-    public int RemainingSeconds => PlannedDurationMinutes.HasValue ? Math.Max(0, PlannedDurationMinutes.Value * 60 - (int)(ActualDuration?.TotalSeconds ?? 0)) : 0;
-    public int BreakRemainingSeconds => BreakEndsAt.HasValue ? Math.Max(0, (int)(BreakEndsAt.Value - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000) : 0;
+    public TimeSpan? ActualDuration => TimeSpan.FromMilliseconds(GetTimeSnapshot().FocusElapsedMs);
+    public int RemainingSeconds => GetTimeSnapshot().RemainingMs.HasValue
+        ? (int)Math.Ceiling(GetTimeSnapshot().RemainingMs!.Value / 1000d)
+        : 0;
+    public int BreakRemainingSeconds => (int)Math.Ceiling(GetTimeSnapshot().BreakRemainingMs / 1000d);
+
+    private FocusFlow.Core.Domain.Models.SessionTimeSnapshot GetTimeSnapshot()
+    {
+        var entity = new FocusSessionEntity
+        {
+            StartedAt = new DateTimeOffset(StartedAt.ToUniversalTime()).ToUnixTimeMilliseconds(),
+            EndedAt = EndedAt.HasValue
+                ? new DateTimeOffset(EndedAt.Value.ToUniversalTime()).ToUnixTimeMilliseconds()
+                : null,
+            PlannedDurationMinutes = PlannedDurationMinutes,
+            Status = Status,
+            BreakMsCompleted = BreakMsCompleted,
+            BreakStartedAt = BreakStartedAt,
+            BreakEndsAt = BreakEndsAt
+        };
+
+        return FocusFlow.Core.Domain.Services.SessionClock.ComputeSnapshot(
+            entity,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
 }
 
 public class FocusSessionTask

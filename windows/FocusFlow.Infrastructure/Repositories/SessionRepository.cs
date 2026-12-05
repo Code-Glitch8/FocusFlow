@@ -51,7 +51,9 @@ public class SessionRepository : ISessionRepository
     public async Task<FocusSessionEntity?> GetActiveSessionAsync()
     {
         return await _context.FocusSessions
-            .Where(s => s.Status == SessionStatus.Active || s.Status == SessionStatus.Paused)
+            .Where(s => s.Status == SessionStatus.Active ||
+                        s.Status == SessionStatus.OnBreak ||
+                        s.Status == SessionStatus.Paused)
             .OrderByDescending(s => s.StartedAt)
             .FirstOrDefaultAsync();
     }

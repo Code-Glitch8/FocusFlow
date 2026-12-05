@@ -59,6 +59,8 @@ public interface IFocusSessionService
     Task<FocusFlow.Core.Domain.Models.FocusSession> StartSessionAsync(FocusFlow.Core.Domain.Models.FocusSession session);
     Task<FocusFlow.Core.Domain.Models.FocusSession> PauseSessionAsync(string sessionId);
     Task<FocusFlow.Core.Domain.Models.FocusSession> ResumeSessionAsync(string sessionId);
+    Task<FocusFlow.Core.Domain.Models.FocusSession> StartBreakAsync(string sessionId, int minutes);
+    Task<FocusFlow.Core.Domain.Models.FocusSession> EndBreakAsync(string sessionId);
     Task<FocusFlow.Core.Domain.Models.FocusSession> EndSessionAsync(string sessionId);
     Task<FocusFlow.Core.Domain.Models.FocusSession> CancelSessionAsync(string sessionId);
     Task AddPhaseAsync(string sessionId, FocusFlow.Core.Domain.Models.FocusSessionPhase phase);

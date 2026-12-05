@@ -1489,61 +1489,138 @@ public class FocusSessionService : IFocusSessionService
     {
         session.Status = CoreModels.SessionStatus.Active;
         session.StartedAt = DateTime.UtcNow;
+        session.EndedAt = null;
+        session.BreakMsCompleted = 0;
+        session.BreakStartedAt = null;
+        session.BreakEndsAt = null;
+        session.TotalBreakMinutes = 0;
+        session.TotalFocusMinutes = 0;
         return await CreateAsync(session);
     }
 
     public async Task<CoreModels.FocusSession> PauseSessionAsync(string sessionId)
     {
-        var session = await GetSessionAsync(sessionId);
-        if (session != null)
-        {
-            session.Status = CoreModels.SessionStatus.Paused;
-            return await UpdateAsync(session);
-        }
-        throw new InvalidOperationException("Session not found");
+        var session = await GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException("Session not found.");
+
+        if (session.Status is not (CoreModels.SessionStatus.Active or CoreModels.SessionStatus.OnBreak))
+            throw new InvalidOperationException("Only an active focus session or break can be paused.");
+
+        session.EndedAt = DateTime.UtcNow;
+        session.Status = CoreModels.SessionStatus.Paused;
+        return await UpdateAsync(session);
     }
 
     public async Task<CoreModels.FocusSession> ResumeSessionAsync(string sessionId)
     {
-        var session = await GetSessionAsync(sessionId);
-        if (session != null)
+        var session = await GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException("Session not found.");
+
+        if (session.Status != CoreModels.SessionStatus.Paused)
+            throw new InvalidOperationException("Only a paused session can be resumed.");
+
+        var now = DateTime.UtcNow;
+        if (session.EndedAt.HasValue)
         {
-            session.Status = CoreModels.SessionStatus.Active;
-            return await UpdateAsync(session);
+            var pauseMs = Math.Max(0L, (long)(now - session.EndedAt.Value).TotalMilliseconds);
+            session.StartedAt = session.StartedAt.AddMilliseconds(pauseMs);
+            if (session.BreakStartedAt.HasValue)
+                session.BreakStartedAt += pauseMs;
+            if (session.BreakEndsAt.HasValue)
+                session.BreakEndsAt += pauseMs;
         }
-        throw new InvalidOperationException("Session not found");
+
+        session.EndedAt = null;
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        session.Status = session.BreakStartedAt.HasValue &&
+                         session.BreakEndsAt.HasValue &&
+                         nowMs < session.BreakEndsAt.Value
+            ? CoreModels.SessionStatus.OnBreak
+            : CoreModels.SessionStatus.Active;
+        return await UpdateAsync(session);
+    }
+
+    public async Task<CoreModels.FocusSession> StartBreakAsync(string sessionId, int minutes)
+    {
+        if (minutes < 1 || minutes > 240)
+            throw new ArgumentOutOfRangeException(nameof(minutes), "Break duration must be between 1 and 240 minutes.");
+
+        var session = await GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException("Session not found.");
+        if (session.Status != CoreModels.SessionStatus.Active)
+            throw new InvalidOperationException("A break can only start during an active focus session.");
+
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        session.BreakStartedAt = nowMs;
+        session.BreakEndsAt = nowMs + minutes * 60_000L;
+        session.Status = CoreModels.SessionStatus.OnBreak;
+        return await UpdateAsync(session);
+    }
+
+    public async Task<CoreModels.FocusSession> EndBreakAsync(string sessionId)
+    {
+        var session = await GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException("Session not found.");
+        if (session.Status != CoreModels.SessionStatus.OnBreak ||
+            !session.BreakStartedAt.HasValue ||
+            !session.BreakEndsAt.HasValue)
+            return session;
+
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var breakEndMs = Math.Min(nowMs, session.BreakEndsAt.Value);
+        var completedBreakMs = Math.Max(0L, breakEndMs - session.BreakStartedAt.Value);
+        session.BreakMsCompleted += completedBreakMs;
+        session.TotalBreakMinutes = (int)Math.Round(session.BreakMsCompleted / 60_000d, MidpointRounding.AwayFromZero);
+        session.BreakStartedAt = null;
+        session.BreakEndsAt = null;
+        session.Status = CoreModels.SessionStatus.Active;
+        return await UpdateAsync(session);
     }
 
     public async Task<CoreModels.FocusSession> EndSessionAsync(string sessionId)
     {
-        var session = await GetSessionAsync(sessionId);
-        if (session != null)
-        {
-            session.Status = CoreModels.SessionStatus.Completed;
-            session.EndedAt = DateTime.UtcNow;
-            if (session.StartedAt != default && session.EndedAt.HasValue)
-            {
-                session.TotalFocusMinutes = (int)(session.EndedAt.Value - session.StartedAt).TotalMinutes;
-            }
-            return await UpdateAsync(session);
-        }
-        throw new InvalidOperationException("Session not found");
+        var session = await GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException("Session not found.");
+
+        var entity = ToEntity(session);
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var snapshot = FocusFlow.Core.Domain.Services.SessionClock.ComputeSnapshot(entity, nowMs);
+        var endMs = session.Status == CoreModels.SessionStatus.Paused && entity.EndedAt.HasValue
+            ? entity.EndedAt.Value
+            : snapshot.IsTimedFinished
+                ? FocusFlow.Core.Domain.Services.SessionClock.ComputeExactEndedAt(entity, nowMs)
+                : nowMs;
+
+        session.BreakMsCompleted = snapshot.BreakElapsedMs;
+        session.TotalBreakMinutes = (int)Math.Round(snapshot.BreakElapsedMs / 60_000d, MidpointRounding.AwayFromZero);
+        session.TotalFocusMinutes = (int)(snapshot.FocusElapsedMs / 60_000L);
+        session.BreakStartedAt = null;
+        session.BreakEndsAt = null;
+        session.Status = CoreModels.SessionStatus.Completed;
+        session.EndedAt = DateTimeOffset.FromUnixTimeMilliseconds(endMs).UtcDateTime;
+        return await UpdateAsync(session);
     }
 
     public async Task<CoreModels.FocusSession> CancelSessionAsync(string sessionId)
     {
-        var session = await GetSessionAsync(sessionId);
-        if (session != null)
-        {
-            session.Status = CoreModels.SessionStatus.Cancelled;
-            session.EndedAt = DateTime.UtcNow;
-            if (session.StartedAt != default && session.EndedAt.HasValue)
-            {
-                session.TotalFocusMinutes = (int)(session.EndedAt.Value - session.StartedAt).TotalMinutes;
-            }
-            return await UpdateAsync(session);
-        }
-        throw new InvalidOperationException("Session not found");
+        var session = await GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException("Session not found.");
+
+        var entity = ToEntity(session);
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var snapshot = FocusFlow.Core.Domain.Services.SessionClock.ComputeSnapshot(entity, nowMs);
+        var endMs = session.Status == CoreModels.SessionStatus.Paused && entity.EndedAt.HasValue
+            ? entity.EndedAt.Value
+            : nowMs;
+
+        session.BreakMsCompleted = snapshot.BreakElapsedMs;
+        session.TotalBreakMinutes = (int)Math.Round(snapshot.BreakElapsedMs / 60_000d, MidpointRounding.AwayFromZero);
+        session.TotalFocusMinutes = (int)(snapshot.FocusElapsedMs / 60_000L);
+        session.BreakStartedAt = null;
+        session.BreakEndsAt = null;
+        session.Status = CoreModels.SessionStatus.Cancelled;
+        session.EndedAt = DateTimeOffset.FromUnixTimeMilliseconds(endMs).UtcDateTime;
+        return await UpdateAsync(session);
     }
 
     public async Task AddPhaseAsync(string sessionId, CoreModels.FocusSessionPhase phase)
@@ -1613,7 +1690,9 @@ public class FocusSessionService : IFocusSessionService
         var entities = await _repository.GetSessionsAsync(startDate, endDate);
         var totalMs = entities
             .Where(e => e.Status == Entities.SessionStatus.Completed)
-            .Sum(e => e.EndedAt.HasValue ? (e.EndedAt.Value - e.StartedAt) : 0);
+            .Sum(entity => FocusFlow.Core.Domain.Services.SessionClock
+                .ComputeSnapshot(entity, entity.EndedAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                .FocusElapsedMs);
         return TimeSpan.FromMilliseconds(totalMs);
     }
 
@@ -1632,8 +1711,8 @@ public class FocusSessionService : IFocusSessionService
             Id = session.Id.ToString(),
             Title = session.Title,
             Notes = session.Notes,
-            StartedAt = new DateTimeOffset(session.StartedAt).ToUnixTimeMilliseconds(),
-            EndedAt = session.EndedAt.HasValue ? new DateTimeOffset(session.EndedAt.Value).ToUnixTimeMilliseconds() : null,
+            StartedAt = new DateTimeOffset(session.StartedAt.ToUniversalTime()).ToUnixTimeMilliseconds(),
+            EndedAt = session.EndedAt.HasValue ? new DateTimeOffset(session.EndedAt.Value.ToUniversalTime()).ToUnixTimeMilliseconds() : null,
             PlannedDurationMinutes = session.PlannedDurationMinutes,
             Status = (Entities.SessionStatus)session.Status,
             SessionMode = (Entities.SessionMode)session.Mode,
@@ -1678,8 +1757,8 @@ public class FocusSessionService : IFocusSessionService
             Notes = entity.Notes,
             SubjectId = entity.SubjectId,
             Mode = (CoreModels.SessionMode)entity.SessionMode,
-            StartedAt = DateTimeOffset.FromUnixTimeMilliseconds(entity.StartedAt).DateTime,
-            EndedAt = entity.EndedAt.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(entity.EndedAt.Value).DateTime : null,
+            StartedAt = DateTimeOffset.FromUnixTimeMilliseconds(entity.StartedAt).UtcDateTime,
+            EndedAt = entity.EndedAt.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(entity.EndedAt.Value).UtcDateTime : null,
             TotalFocusMinutes = entity.TotalFocusMinutes,
             TotalBreakMinutes = entity.TotalBreakMinutes,
             CompletedPomodoros = entity.CompletedPomodoros,

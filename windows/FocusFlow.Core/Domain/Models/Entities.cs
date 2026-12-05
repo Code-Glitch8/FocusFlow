@@ -59,11 +59,16 @@ public class FocusSessionEntity
     public SubjectEntity? Subject { get; set; }
     public long? SubjectId { get; set; }
 
-    // Computed properties
+    // Computed properties use the shared clock for active, paused, completed, and break states.
     public TimeSpan? PlannedDuration => PlannedDurationMinutes.HasValue ? TimeSpan.FromMinutes(PlannedDurationMinutes.Value) : null;
-    public TimeSpan? ActualDuration => EndedAt.HasValue ? TimeSpan.FromMilliseconds(EndedAt.Value - StartedAt) : null;
-    public int RemainingSeconds => PlannedDurationMinutes.HasValue ? Math.Max(0, PlannedDurationMinutes.Value * 60 - (int)(ActualDuration?.TotalSeconds ?? 0)) : 0;
-    public int BreakRemainingSeconds => BreakEndsAt.HasValue ? Math.Max(0, (int)(BreakEndsAt.Value - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000) : 0;
+    public TimeSpan? ActualDuration => TimeSpan.FromMilliseconds(GetTimeSnapshot().FocusElapsedMs);
+    public int RemainingSeconds => GetTimeSnapshot().RemainingMs.HasValue
+        ? (int)Math.Ceiling(GetTimeSnapshot().RemainingMs!.Value / 1000d)
+        : 0;
+    public int BreakRemainingSeconds => (int)Math.Ceiling(GetTimeSnapshot().BreakRemainingMs / 1000d);
+
+    private FocusFlow.Core.Domain.Models.SessionTimeSnapshot GetTimeSnapshot() =>
+        FocusFlow.Core.Domain.Services.SessionClock.ComputeSnapshot(this, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 }
 
 public class SessionChapterEntity

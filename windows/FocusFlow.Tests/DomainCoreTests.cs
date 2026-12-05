@@ -45,6 +45,69 @@ public sealed class DomainCoreTests
     }
 
     [Fact]
+    public void SessionClock_FreezesElapsedTimeWhenPaused()
+    {
+        var session = new FocusSessionEntity
+        {
+            Id = "paused-session",
+            StartedAt = 1_000,
+            EndedAt = 61_000,
+            PlannedDurationMinutes = 25,
+            Status = SessionStatus.Paused
+        };
+
+        var snapshot = SessionClock.ComputeSnapshot(session, 121_000);
+
+        Assert.Equal(60_000, snapshot.FocusElapsedMs);
+        Assert.Equal(1_440_000, snapshot.RemainingMs);
+        Assert.False(snapshot.IsTimedFinished);
+    }
+
+    [Fact]
+    public void SessionClock_ExcludesActiveBreakFromFocusElapsedTime()
+    {
+        var session = new FocusSessionEntity
+        {
+            Id = "break-session",
+            StartedAt = 1_000,
+            PlannedDurationMinutes = 25,
+            Status = SessionStatus.OnBreak,
+            BreakStartedAt = 61_000,
+            BreakEndsAt = 361_000
+        };
+
+        var snapshot = SessionClock.ComputeSnapshot(session, 121_000);
+
+        Assert.Equal(60_000, snapshot.FocusElapsedMs);
+        Assert.Equal(60_000, snapshot.BreakElapsedMs);
+        Assert.Equal(1_440_000, snapshot.RemainingMs);
+        Assert.Equal(240_000, snapshot.BreakRemainingMs);
+        Assert.True(snapshot.IsOnBreak);
+    }
+
+    [Fact]
+    public void SessionClock_FreezesAnOnBreakSessionWhenPaused()
+    {
+        var session = new FocusSessionEntity
+        {
+            Id = "paused-break-session",
+            StartedAt = 1_000,
+            EndedAt = 121_000,
+            PlannedDurationMinutes = 25,
+            Status = SessionStatus.Paused,
+            BreakStartedAt = 61_000,
+            BreakEndsAt = 361_000
+        };
+
+        var snapshot = SessionClock.ComputeSnapshot(session, 301_000);
+
+        Assert.Equal(60_000, snapshot.FocusElapsedMs);
+        Assert.Equal(60_000, snapshot.BreakElapsedMs);
+        Assert.False(snapshot.IsOnBreak);
+        Assert.Equal(0, snapshot.BreakRemainingMs);
+    }
+
+    [Fact]
     public void EarnedBreakCalculator_LongBreakTakesPriorityWhenBothThresholdsAreReached()
     {
         var result = EarnedBreakCalculator.CheckBreakEligibility(3, new BreakConfig());

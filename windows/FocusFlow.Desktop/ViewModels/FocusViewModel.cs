@@ -151,7 +151,7 @@ public partial class FocusViewModel : BaseViewModel
         SessionNotes = session.Notes;
         SelectedSubject = Subjects.FirstOrDefault(s => s.Id == session.SubjectId?.ToString());
 
-        UpdateTimerDisplay(session.RemainingSeconds);
+        UpdateTimerDisplay(IsOnBreak ? session.BreakRemainingSeconds : session.RemainingSeconds);
         UpdateProgress(session);
 
         // Load session tasks
@@ -217,7 +217,7 @@ public partial class FocusViewModel : BaseViewModel
 
         await ExecuteAsync(async () =>
         {
-            await _focusSessionService.PauseSessionAsync(_currentSession.Id.ToString());
+            _currentSession = await _focusSessionService.PauseSessionAsync(_currentSession.Id.ToString());
             IsPaused = true;
             SessionStatus = "Paused";
             StopTimer();
@@ -233,8 +233,9 @@ public partial class FocusViewModel : BaseViewModel
 
         await ExecuteAsync(async () =>
         {
-            await _focusSessionService.ResumeSessionAsync(_currentSession.Id.ToString());
+            _currentSession = await _focusSessionService.ResumeSessionAsync(_currentSession.Id.ToString());
             IsPaused = false;
+            IsOnBreak = _currentSession.Status == CoreModels.SessionStatus.OnBreak;
             SessionStatus = IsOnBreak ? "On Break" : "Focusing...";
             StartTimer();
 
@@ -249,14 +250,16 @@ public partial class FocusViewModel : BaseViewModel
 
         await ExecuteAsync(async () =>
         {
-            var completed = IsOnBreak || _currentSession.Status == CoreModels.SessionStatus.Completed;
+            var completed = _currentSession.Status == CoreModels.SessionStatus.Completed ||
+                            (_currentSession.PlannedDurationMinutes.HasValue && _currentSession.RemainingSeconds <= 0);
+            var sessionId = _currentSession.Id.ToString();
+            _currentSession = await _focusSessionService.EndSessionAsync(sessionId);
 
-            await _focusSessionService.EndSessionAsync(_currentSession.Id.ToString());
-
-            if (completed && !IsOnBreak)
+            if (completed)
             {
-                _notificationService.ShowSessionCompleted(_currentSession.Id.ToString(), _currentSession.ActualDuration ?? TimeSpan.Zero);
-                EarnedBreakMinutes = _breakCalculator.CalculateEarnedBreakMinutes(_currentSession.ActualDuration ?? TimeSpan.Zero, _currentSession.SessionMode);
+                var actualDuration = _currentSession.ActualDuration ?? TimeSpan.Zero;
+                _notificationService.ShowSessionCompleted(sessionId, actualDuration);
+                EarnedBreakMinutes = _breakCalculator.CalculateEarnedBreakMinutes(actualDuration, _currentSession.SessionMode);
                 ShowBreakOptions = true;
             }
 
@@ -274,7 +277,7 @@ public partial class FocusViewModel : BaseViewModel
 
         await ExecuteAsync(async () =>
         {
-            // For now just update the state - the service would handle break tracking
+            _currentSession = await _focusSessionService.StartBreakAsync(_currentSession.Id.ToString(), minutes);
             IsOnBreak = true;
             IsPaused = false;
             SessionStatus = $"Break: {minutes} minutes";
@@ -282,6 +285,7 @@ public partial class FocusViewModel : BaseViewModel
             BreakTakenMinutes = minutes;
 
             _notificationService.ShowBreakStarted(_currentSession.Id.ToString());
+            UpdateTimerDisplay(_currentSession.BreakRemainingSeconds);
             StartTimer();
 
             _logger.LogInformation("Started break: {Minutes} minutes", minutes);
@@ -295,6 +299,7 @@ public partial class FocusViewModel : BaseViewModel
 
         await ExecuteAsync(async () =>
         {
+            _currentSession = await _focusSessionService.EndBreakAsync(_currentSession.Id.ToString());
             IsOnBreak = false;
             SessionStatus = "Focusing...";
 
@@ -380,49 +385,65 @@ public partial class FocusViewModel : BaseViewModel
 
     private void OnTimerElapsed(object? sender, ElapsedEventArgs e)
     {
-        System.Windows.Application.Current.Dispatcher.Invoke(async () =>
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null) return;
+
+        _ = dispatcher.InvokeAsync(async () =>
         {
             if (_currentSession == null) return;
 
-            // Refresh session from repository to get updated remaining time
-            var updatedSession = await _sessionRepository.GetByIdAsync(_currentSession.Id.ToString());
-            if (updatedSession != null)
+            try
             {
+                var sessionId = _currentSession.Id.ToString();
+                var updatedSession = await _sessionRepository.GetByIdAsync(sessionId);
+                if (updatedSession == null) return;
+
+                var breakJustCompleted = false;
+                if (updatedSession.Status == CoreModels.SessionStatus.Active &&
+                    updatedSession.PlannedDurationMinutes.HasValue &&
+                    updatedSession.RemainingSeconds <= 0)
+                {
+                    await _focusSessionService.EndSessionAsync(sessionId);
+                    updatedSession = await _sessionRepository.GetByIdAsync(sessionId) ?? updatedSession;
+                }
+                else if (updatedSession.Status == CoreModels.SessionStatus.OnBreak &&
+                         updatedSession.BreakRemainingSeconds <= 0)
+                {
+                    await _focusSessionService.EndBreakAsync(sessionId);
+                    updatedSession = await _sessionRepository.GetByIdAsync(sessionId) ?? updatedSession;
+                    breakJustCompleted = true;
+                }
+
                 _currentSession = updatedSession;
-                UpdateTimerDisplay(updatedSession.RemainingSeconds);
+                IsOnBreak = updatedSession.Status == CoreModels.SessionStatus.OnBreak;
+                UpdateTimerDisplay(IsOnBreak
+                    ? updatedSession.BreakRemainingSeconds
+                    : updatedSession.RemainingSeconds);
                 UpdateProgress(updatedSession);
 
-                // Update floating window
-                var focusElapsedMs = (long)(updatedSession.ActualDuration?.TotalMilliseconds ?? 0);
-                var breakElapsedMs = updatedSession.BreakMsCompleted;
-                var totalPlannedMs = updatedSession.PlannedDurationMinutes.HasValue ? (long?)updatedSession.PlannedDurationMinutes.Value * 60 * 1000 : null;
-                var remainingMs = updatedSession.RemainingSeconds > 0 ? (long?)updatedSession.RemainingSeconds * 1000 : null;
-                var breakRemainingMs = updatedSession.BreakRemainingSeconds > 0 ? (long)updatedSession.BreakRemainingSeconds * 1000 : 0;
-                var isOnBreak = updatedSession.Status == CoreModels.SessionStatus.OnBreak;
-                var isTimedFinished = updatedSession.Status == CoreModels.SessionStatus.Completed;
-
                 var snapshot = new CoreModels.SessionTimeSnapshot(
-                    focusElapsedMs,
-                    breakElapsedMs,
-                    totalPlannedMs,
-                    remainingMs,
-                    isOnBreak,
-                    breakRemainingMs,
-                    isTimedFinished
-                );
+                    (long)(updatedSession.ActualDuration?.TotalMilliseconds ?? 0),
+                    updatedSession.BreakMsCompleted,
+                    updatedSession.PlannedDurationMinutes.HasValue
+                        ? (long?)updatedSession.PlannedDurationMinutes.Value * 60_000L
+                        : null,
+                    updatedSession.PlannedDurationMinutes.HasValue
+                        ? (long?)updatedSession.RemainingSeconds * 1000L
+                        : null,
+                    IsOnBreak,
+                    (long)updatedSession.BreakRemainingSeconds * 1000L,
+                    updatedSession.Status == CoreModels.SessionStatus.Completed);
                 _floatingWindowService.UpdateTimer(snapshot);
 
-                // Check for session completion
                 if (updatedSession.Status == CoreModels.SessionStatus.Completed && IsSessionActive)
-                {
                     await HandleSessionCompletedAsync();
-                }
-
-                // Check for break completion
-                if (updatedSession.Status == CoreModels.SessionStatus.Active && IsOnBreak)
-                {
+                else if (breakJustCompleted)
                     await HandleBreakCompletedAsync();
-                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to update focus session clock.");
+                ErrorMessage = $"Focus timer error: {ex.Message}";
             }
         });
     }
@@ -450,8 +471,8 @@ public partial class FocusViewModel : BaseViewModel
 
     private void UpdateTimerDisplay(int remainingSeconds)
     {
-        var ts = TimeSpan.FromSeconds(Math.Max(0, remainingSeconds));
-        TimerDisplay = ts.ToString(@"mm\:ss");
+        TimerDisplay = FocusFlow.Core.Domain.Services.SessionClock.FormatClock(
+            Math.Max(0, remainingSeconds) * 1000L);
     }
 
     private void UpdateProgress(CoreModels.FocusSession session)
@@ -472,7 +493,8 @@ public partial class FocusViewModel : BaseViewModel
         IsPaused = false;
         IsOnBreak = false;
         SessionStatus = "Ready to focus";
-        TimerDisplay = TimeSpan.FromMinutes(SelectedDurationMinutes).ToString(@"mm\:ss");
+        TimerDisplay = FocusFlow.Core.Domain.Services.SessionClock.FormatClock(
+            Math.Max(0, SelectedDurationMinutes) * 60_000L);
         ProgressPercentage = 0;
         SessionTasks.Clear();
         ShowBreakOptions = false;

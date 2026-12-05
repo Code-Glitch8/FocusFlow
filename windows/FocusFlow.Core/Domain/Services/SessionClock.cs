@@ -6,30 +6,28 @@ public static class SessionClock
 {
     public static SessionTimeSnapshot ComputeSnapshot(FocusSessionEntity session, long nowMs)
     {
-        var refTime = session.Status != SessionStatus.Active
-            ? (session.EndedAt ?? nowMs)
-            : nowMs;
+        ArgumentNullException.ThrowIfNull(session);
 
+        var isFrozen = session.Status is SessionStatus.Paused or SessionStatus.Completed or SessionStatus.Cancelled;
+        var referenceTime = isFrozen ? (session.EndedAt ?? nowMs) : nowMs;
         var breakStarted = session.BreakStartedAt;
         var breakEnds = session.BreakEndsAt;
 
-        var currentBreakElapsed = (breakStarted.HasValue && breakEnds.HasValue)
-            ? Math.Max(0L, Math.Min(refTime, breakEnds.Value) - breakStarted.Value)
+        var activeBreakElapsedMs = breakStarted.HasValue && breakEnds.HasValue
+            ? Math.Max(0L, Math.Min(referenceTime, breakEnds.Value) - breakStarted.Value)
             : 0L;
-
-        var breakElapsedMs = session.BreakMsCompleted + currentBreakElapsed;
-        var isOnBreak = session.Status == SessionStatus.Active &&
+        var breakElapsedMs = Math.Max(0L, session.BreakMsCompleted) + activeBreakElapsedMs;
+        var isOnBreak = session.Status == SessionStatus.OnBreak &&
                         breakStarted.HasValue &&
                         breakEnds.HasValue &&
                         nowMs < breakEnds.Value;
-
         var breakRemainingMs = isOnBreak && breakEnds.HasValue
             ? Math.Max(0L, breakEnds.Value - nowMs)
             : 0L;
 
-        var focusElapsedMs = Math.Max(0L, refTime - session.StartedAt - breakElapsedMs);
+        var focusElapsedMs = Math.Max(0L, referenceTime - session.StartedAt - breakElapsedMs);
         var totalPlannedMs = session.PlannedDurationMinutes.HasValue
-            ? session.PlannedDurationMinutes.Value * 60_000L
+            ? Math.Max(0L, session.PlannedDurationMinutes.Value * 60_000L)
             : (long?)null;
         var remainingMs = totalPlannedMs.HasValue
             ? Math.Max(0L, totalPlannedMs.Value - focusElapsedMs)
