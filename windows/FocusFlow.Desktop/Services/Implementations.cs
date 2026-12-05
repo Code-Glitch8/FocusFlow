@@ -2061,7 +2061,6 @@ public class AIProviderService : IAIProviderService
     private static string TruncateAiError(string value) =>
         value.Length <= 500 ? value : value[..500] + "…";
 }
-}
 
 public class BlockingService : IBlockingService
 {
