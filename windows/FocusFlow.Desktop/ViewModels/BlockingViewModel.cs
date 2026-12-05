@@ -151,7 +151,7 @@ public partial class BlockingViewModel : BaseViewModel
             ExportRulesCommand = new AsyncRelayCommand(ExportRulesAsync);
             ViewBlockedAttemptsCommand = new AsyncRelayCommand(ViewBlockedAttemptsAsync);
 
-            _ = RefreshStatusAsync();
+            _ = InitializeBlockingAsync();
         }
 
         private void InitializeScheduleProfiles()
@@ -236,6 +236,54 @@ public partial class BlockingViewModel : BaseViewModel
             IsExtensionInstalled = File.Exists(hostPath);
             ExtensionStatus = IsExtensionInstalled ? "Installed" : "Not installed";
             NativeHostStatus = IsExtensionInstalled ? "Configured" : "Not configured";
+        }
+
+        private async Task InitializeBlockingAsync()
+        {
+            try
+            {
+                if (IsBlockingActive)
+                {
+                    var started = await _blockingService.StartBlockingAsync(BuildBlockingConfig());
+                    IsBlockingActive = started;
+                    if (!started)
+                    {
+                        BlockingStatus = BlockedApps.Any(a => a.IsEnabled)
+                            ? "Inactive - app blocking could not be started"
+                            : "Inactive - add at least one desktop app rule";
+                        _settingsService.SetValue("Blocking.Enabled", false);
+                    }
+                }
+
+                await RefreshStatusAsync();
+            }
+            catch (Exception ex)
+            {
+                IsBlockingActive = false;
+                _settingsService.SetValue("Blocking.Enabled", false);
+                BlockingStatus = "Inactive - startup recovery failed";
+                ErrorMessage = $"Could not restore blocking after startup: {ex.Message}";
+            }
+        }
+
+        private BlockingConfig BuildBlockingConfig()
+        {
+            return new BlockingConfig
+            {
+                StrictMode = IsStrictMode,
+                BlockedApps = BlockedApps.Where(a => a.IsEnabled).Select(a => a.ProcessName).ToList(),
+                BlockedDomains = BlockedSites.Where(s => s.IsEnabled).Select(s => s.Domain).ToList(),
+                Rules = BlockRules.Where(r => r.IsEnabled).Select(r => new CoreModels.BlockRule
+                {
+                    Id = r.Id,
+                    Name = r.Name,
+                    RuleType = (CoreModels.BlockRuleType)r.RuleType,
+                    Pattern = r.Pattern,
+                    Action = (CoreModels.BlockRuleAction)r.Action,
+                    Schedule = (CoreModels.BlockRuleSchedule)r.Schedule,
+                    Priority = r.Priority
+                }).ToList()
+            };
         }
 
         private async Task RefreshStatusAsync()
@@ -384,32 +432,19 @@ public partial class BlockingViewModel : BaseViewModel
                 }
                 else
                 {
-                    var config = new BlockingConfig
-                    {
-                        StrictMode = IsStrictMode,
-                        BlockedApps = BlockedApps.Where(a => a.IsEnabled).Select(a => a.ProcessName).ToList(),
-                        BlockedDomains = BlockedSites.Where(s => s.IsEnabled).Select(s => s.Domain).ToList(),
-                        Rules = BlockRules.Where(r => r.IsEnabled).Select(r => new FocusFlow.Core.Domain.Models.BlockRule
-                        {
-                            Id = r.Id,
-                            Name = r.Name,
-                            RuleType = (FocusFlow.Core.Domain.Models.BlockRuleType)r.RuleType,
-                            Pattern = r.Pattern,
-                            Action = (FocusFlow.Core.Domain.Models.BlockRuleAction)r.Action,
-                            Schedule = (FocusFlow.Core.Domain.Models.BlockRuleSchedule)r.Schedule,
-                            Priority = r.Priority
-                        }).ToList()
-                    };
-                    var started = await _blockingService.StartBlockingAsync(config);
+                    var started = await _blockingService.StartBlockingAsync(BuildBlockingConfig());
                     IsBlockingActive = started;
                     BlockingStatus = started
                         ? "Active - selected desktop apps will be closed when detected"
                         : "Inactive - add at least one desktop app rule; website blocking is not available yet";
                 }
+                _settingsService.SetValue("Blocking.Enabled", IsBlockingActive);
                 await RefreshStatusAsync();
             }
             catch (Exception ex)
             {
+                IsBlockingActive = false;
+                _settingsService.SetValue("Blocking.Enabled", false);
                 ErrorMessage = $"Failed to toggle blocking: {ex.Message}";
             }
         }

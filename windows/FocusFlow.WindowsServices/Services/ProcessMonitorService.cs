@@ -437,7 +437,7 @@ public class BackupService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BackupService> _logger;
-    private readonly TimeSpan _checkInterval = TimeSpan.FromHours(1);
+    private readonly TimeSpan _checkInterval = TimeSpan.FromMinutes(15);
 
     public BackupService(
         IServiceScopeFactory scopeFactory,
@@ -461,15 +461,17 @@ public class BackupService : BackgroundService
                 using var scope = _scopeFactory.CreateScope();
                 var settingsRepo = scope.ServiceProvider.GetRequiredService<ISettingsRepository>();
 
-                var autoBackup = await settingsRepo.GetAsync<bool>("backup_auto");
+                var autoBackup = await settingsRepo.GetAsync<bool>("Backup.AutoBackup");
                 if (autoBackup)
                 {
-                    var frequencyDays = await settingsRepo.GetAsync<int>("backup_frequency_days");
+                    var frequencyHours = await settingsRepo.GetAsync<int>("Backup.IntervalHours");
+                    var effectiveIntervalHours = Math.Clamp(frequencyHours <= 0 ? 24 : frequencyHours, 1, 24 * 30);
                     var lastBackup = await GetLastBackupTimeAsync(scope.ServiceProvider);
 
-                    if (lastBackup == null || DateTimeOffset.UtcNow - lastBackup.Value > TimeSpan.FromDays(frequencyDays))
+                    if (lastBackup == null || DateTimeOffset.UtcNow - lastBackup.Value >= TimeSpan.FromHours(effectiveIntervalHours))
                     {
                         await CreateBackupAsync(scope.ServiceProvider, stoppingToken);
+                        await EnforceBackupRetentionAsync(scope.ServiceProvider);
                     }
                 }
             }
@@ -496,12 +498,37 @@ public class BackupService : BackgroundService
     {
         var backupRepo = services.GetRequiredService<IBackupRecordRepository>();
         var backups = await backupRepo.GetAllAsync();
-        var latest = backups.FirstOrDefault();
+        var latest = backups.OrderByDescending(backup => backup.CreatedAt).FirstOrDefault();
 
         if (latest != null)
             return DateTimeOffset.FromUnixTimeMilliseconds(latest.CreatedAt);
 
         return null;
+    }
+
+    private async Task EnforceBackupRetentionAsync(IServiceProvider services)
+    {
+        var settingsRepo = services.GetRequiredService<ISettingsRepository>();
+        var backupRepo = services.GetRequiredService<IBackupRecordRepository>();
+        var maxBackups = await settingsRepo.GetAsync<int>("Backup.MaxBackups");
+        var keepCount = Math.Clamp(maxBackups <= 0 ? 10 : maxBackups, 1, 500);
+        var backups = (await backupRepo.GetAllAsync())
+            .OrderByDescending(backup => backup.CreatedAt)
+            .ToList();
+
+        foreach (var expired in backups.Skip(keepCount))
+        {
+            try
+            {
+                if (File.Exists(expired.FilePath))
+                    File.Delete(expired.FilePath);
+                await backupRepo.DeleteAsync(expired.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not remove expired automatic backup {BackupId}", expired.Id);
+            }
+        }
     }
 
     private async Task CreateBackupAsync(IServiceProvider services, CancellationToken ct)
@@ -512,9 +539,11 @@ public class BackupService : BackgroundService
         if (string.IsNullOrWhiteSpace(sourcePath) || sourcePath.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Automatic backup requires a file-backed SQLite database.");
 
-        var backupDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FocusFlow", "Backups");
+        var settingsRepo = services.GetRequiredService<ISettingsRepository>();
+        var configuredBackupLocation = await settingsRepo.GetAsync<string>("Backup.Location");
+        var backupDir = string.IsNullOrWhiteSpace(configuredBackupLocation)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusFlow", "Backups")
+            : configuredBackupLocation.Trim();
         Directory.CreateDirectory(backupDir);
 
         var fileName = $"focusflow_backup_{DateTimeOffset.UtcNow:yyyyMMdd_HHmmss}.sqlite";
