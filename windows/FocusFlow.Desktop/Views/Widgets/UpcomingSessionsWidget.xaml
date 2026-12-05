@@ -16,12 +16,16 @@
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="SpaceBetween">
-                <TextBlock Text="Upcoming Sessions" Style="{StaticResource WidgetHeaderStyle}" />
-                <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Calendar" Padding="4" ToolTip="View Calendar">
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Upcoming Sessions" Style="{StaticResource WidgetHeaderStyle}" />
+                <Button Grid.Column="1" Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Calendar" Padding="4" ToolTip="View Calendar">
                     <materialDesign:PackIcon Kind="Calendar" Width="18" Height="18" Foreground="{DynamicResource PrimaryHueMidBrush}" />
                 </Button>
-            </StackPanel>
+            </Grid>
 
             <!-- Sessions List -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">

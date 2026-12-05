@@ -707,7 +707,13 @@ public class AppInfoService : IAppInfoService
 
     public Task RestartAppAsync()
     {
-        Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location) { UseShellExecute = true });
+        var executablePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            throw new InvalidOperationException("Could not determine the FocusFlow executable path.");
+        }
+
+        Process.Start(new ProcessStartInfo(executablePath) { UseShellExecute = true });
         Application.Current.Shutdown();
         return Task.CompletedTask;
     }
@@ -717,7 +723,13 @@ public class AppInfoService : IAppInfoService
         try
         {
             var assembly = Assembly.GetExecutingAssembly();
-            var location = assembly.Location;
+            var location = string.IsNullOrWhiteSpace(assembly.Location)
+                ? Environment.ProcessPath
+                : assembly.Location;
+            if (string.IsNullOrWhiteSpace(location))
+            {
+                return "Unknown";
+            }
             var fileInfo = new FileInfo(location);
             return fileInfo.LastWriteTime.ToString("yyyy-MM-dd HH:mm");
         }

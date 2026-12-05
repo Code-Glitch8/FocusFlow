@@ -16,10 +16,14 @@
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="SpaceBetween">
-                <TextBlock Text="Today's Progress" Style="{StaticResource WidgetHeaderStyle}" />
-                <materialDesign:PackIcon Kind="ChartLine" Width="24" Height="24" Foreground="{DynamicResource PrimaryHueMidBrush}" VerticalAlignment="Center" />
-            </StackPanel>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Today's Progress" Style="{StaticResource WidgetHeaderStyle}" />
+                <materialDesign:PackIcon Grid.Column="1" Kind="ChartLine" Width="24" Height="24" Foreground="{DynamicResource PrimaryHueMidBrush}" VerticalAlignment="Center" />
+            </Grid>
 
             <!-- Stats Grid -->
             <Grid Grid.Row="1" Margin="0,8">
@@ -72,10 +76,14 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="SpaceBetween" Margin="0,0,0,4">
-                    <TextBlock Text="Daily Goal" FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.8" TextOptions.TextFormattingMode="Display"  />
-                    <TextBlock Text="{Binding ProgressPercentage, StringFormat='{}{0:F0}%'}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PrimaryHueMidBrush}" />
-                </StackPanel>
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Daily Goal" FontSize="11" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.8" TextOptions.TextFormattingMode="Display" />
+                    <TextBlock Grid.Column="1" Text="{Binding ProgressPercentage, StringFormat='{}{0:F0}%'}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PrimaryHueMidBrush}" HorizontalAlignment="Right" />
+                </Grid>
 
                 <ProgressBar Grid.Row="1" Value="{Binding ProgressPercentage}" Maximum="100" Height="6" Background="{DynamicResource MaterialDesignDivider}" Foreground="{DynamicResource PrimaryHueMidBrush}" BorderThickness="0" />
             </Grid>

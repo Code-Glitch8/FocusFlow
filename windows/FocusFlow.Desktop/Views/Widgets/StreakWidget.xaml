@@ -16,10 +16,14 @@
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="SpaceBetween">
-                <TextBlock Text="Streak" Style="{StaticResource WidgetHeaderStyle}" Foreground="{DynamicResource WarningHueMidBrush}" />
-                <materialDesign:PackIcon Kind="Fire" Width="24" Height="24" Foreground="{DynamicResource WarningHueMidBrush}" VerticalAlignment="Center" />
-            </StackPanel>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Streak" Style="{StaticResource WidgetHeaderStyle}" Foreground="{DynamicResource WarningHueMidBrush}" />
+                <materialDesign:PackIcon Grid.Column="1" Kind="Fire" Width="24" Height="24" Foreground="{DynamicResource WarningHueMidBrush}" VerticalAlignment="Center" />
+            </Grid>
 
             <!-- Streak Display -->
             <Grid Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">

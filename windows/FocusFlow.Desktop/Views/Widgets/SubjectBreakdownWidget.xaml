@@ -16,12 +16,16 @@
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="SpaceBetween">
-                <TextBlock Text="Subject Breakdown" Style="{StaticResource WidgetHeaderStyle}" />
-                <Button Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Subjects" Padding="4" ToolTip="View Subjects">
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Subject Breakdown" Style="{StaticResource WidgetHeaderStyle}" />
+                <Button Grid.Column="1" Style="{StaticResource MaterialDesignFlatButton}" Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Subjects" Padding="4" ToolTip="View Subjects">
                     <materialDesign:PackIcon Kind="BookOpen" Width="18" Height="18" Foreground="{DynamicResource PrimaryHueMidBrush}" />
                 </Button>
-            </StackPanel>
+            </Grid>
 
             <!-- Subjects List -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
@@ -57,10 +61,14 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="SpaceBetween" Margin="0,0,0,4">
-                                            <TextBlock Text="{Binding SessionsCount, StringFormat='{}Sessions: {0}'}" FontSize="10" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" TextOptions.TextFormattingMode="Display"  />
-                                            <TextBlock Text="{Binding Progress, StringFormat='{}{0:F0}%'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PrimaryHueMidBrush}" />
-                                        </StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding SessionsCount, StringFormat='{}Sessions: {0}'}" FontSize="10" Foreground="{DynamicResource MaterialDesignBody}" Opacity="0.7" TextOptions.TextFormattingMode="Display" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Progress, StringFormat='{}{0:F0}%'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PrimaryHueMidBrush}" HorizontalAlignment="Right" />
+                                        </Grid>
 
                                         <ProgressBar Grid.Row="1" Value="{Binding Progress}" Maximum="100" Height="4" Background="{DynamicResource MaterialDesignDivider}" Foreground="{Binding Color}" BorderThickness="0" />
                                     </Grid>
