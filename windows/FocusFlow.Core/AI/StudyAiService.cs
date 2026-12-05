@@ -1017,7 +1017,7 @@ public class StudyAiService : IStudyAiService
             ? subjectPlans.Select(sp => $"- {sp.SubjectName}: {sp.ChaptersSummary}")
             : new[] { "- General study" };
 
-        return $"""
+        return $$"""
             Extract concrete, actionable study tasks strictly from the student's study plan below.
             Do NOT invent topics or chapters that were not mentioned in the student's input or subject context.
             Selected subjects and chapters:
@@ -1032,7 +1032,7 @@ public class StudyAiService : IStudyAiService
 
     private static string BuildDailyTodoPrompt(string dictatedPlan)
     {
-        return $"""
+        return $$"""
             Convert the user's dictated daily plan into a clean daily to-do list.
             For each task, preserve what they actually said.
             Duration ("minutes") is OPTIONAL:
