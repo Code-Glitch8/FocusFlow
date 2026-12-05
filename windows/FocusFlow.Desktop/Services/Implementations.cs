@@ -2,6 +2,11 @@ namespace FocusFlow.Desktop.Services;
 
 using CoreModels = FocusFlow.Core.Domain.Models;
 using Entities = FocusFlow.Core.Domain.Models;
+using FocusFlow.Core.AI;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Net.Http.Headers;
 using FocusFlow.Desktop.ViewModels;
 using FocusFlow.Infrastructure.Repositories;
 using Microsoft.Extensions.DependencyInjection;
@@ -1784,7 +1789,10 @@ public class AIProviderService : IAIProviderService
         try
         {
             // Implementation would call the actual AI provider API
-            var response = await CallProviderAsync(provider, prompt);
+            var response = await CallProviderAsync(provider, new List<CoreModels.ChatMessage>
+            {
+                new() { Role = "user", Content = prompt }
+            });
             return new CoreModels.AIProviderTestResult { Success = true, Response = response };
         }
         catch (Exception ex)
@@ -1800,7 +1808,10 @@ public class AIProviderService : IAIProviderService
         if (provider == null)
             throw new InvalidOperationException("No AI provider configured");
 
-        return await CallProviderAsync(provider, prompt);
+        return await CallProviderAsync(provider, new List<CoreModels.ChatMessage>
+        {
+            new() { Role = "user", Content = prompt }
+        });
     }
 
     public async Task<string> GenerateSubjectPlanAsync(string subjectName, List<string> chapters, int days, Guid? providerId = null)
@@ -1815,16 +1826,241 @@ public class AIProviderService : IAIProviderService
         if (provider == null)
             throw new InvalidOperationException("No AI provider configured");
 
-        var prompt = string.Join("\n", messages.Select(m => $"{m.Role}: {m.Content}"));
-        return await CallProviderAsync(provider, prompt);
+        return await CallProviderAsync(provider, messages);
     }
 
-    private async Task<string> CallProviderAsync(CoreModels.AIProvider provider, string prompt)
+    private async Task<string> CallProviderAsync(CoreModels.AIProvider provider, List<CoreModels.ChatMessage> messages)
     {
-        // Placeholder implementation - would call actual provider APIs
-        await Task.Delay(100); // Simulate network call
-        return $"AI Response from {provider.Name}: {prompt.Substring(0, Math.Min(50, prompt.Length))}...";
+        if (messages == null || messages.Count == 0)
+            throw new ArgumentException("At least one chat message is required.", nameof(messages));
+
+        var apiKey = ResolveProviderApiKey(provider);
+        var baseUrl = string.IsNullOrWhiteSpace(provider.BaseUrl)
+            ? DefaultProviderBaseUrl(provider.ProviderType)
+            : provider.BaseUrl.Trim().TrimEnd('/');
+        var model = string.IsNullOrWhiteSpace(provider.Model)
+            ? DefaultProviderModel(provider.ProviderType)
+            : provider.Model.Trim();
+
+        if (provider.ProviderType is CoreModels.AiProviderType.GEMINI or CoreModels.AiProviderType.FIREBASE_AI)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey))
+                throw new InvalidOperationException("A Gemini API key is required. Add it to this provider or set GEMINI_API_KEY.");
+            return await CallGeminiProviderAsync(baseUrl, apiKey, model, messages);
+        }
+
+        if (baseUrl.Contains("api.anthropic.com", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(apiKey))
+                throw new InvalidOperationException("An Anthropic API key is required.");
+            return await CallAnthropicProviderAsync(baseUrl, apiKey, model, provider.MaxTokens, messages);
+        }
+
+        if (OpenAiCompatHelper.RequiresApiKey(provider.ProviderType) && string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException($"An API key is required for {provider.Name}.");
+
+        var normalizedBaseUrl = ResolveOpenAiBaseUrl(baseUrl);
+        var messageArray = new JsonArray();
+        foreach (var message in messages)
+        {
+            messageArray.Add(new JsonObject
+            {
+                ["role"] = NormalizeProviderRole(message.Role),
+                ["content"] = message.Content
+            });
+        }
+
+        var payload = new JsonObject
+        {
+            ["model"] = model,
+            ["messages"] = messageArray,
+            ["temperature"] = Math.Clamp(provider.Temperature, 0d, 2d),
+            ["max_tokens"] = Math.Clamp(provider.MaxTokens <= 0 ? 2048 : provider.MaxTokens, 1, 32768)
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, normalizedBaseUrl)
+        {
+            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+        if (provider.ProviderType == CoreModels.AiProviderType.FREE_LLM_API)
+            request.Headers.TryAddWithoutValidation("x-freellmapi-model", model);
+
+        using var response = await _httpClientFactory.CreateClient("FocusFlow.AI").SendAsync(request);
+        var responseBody = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"AI provider returned HTTP {(int)response.StatusCode}: {TruncateAiError(responseBody)}");
+
+        var (text, _) = OpenAiCompatHelper.ExtractContentFromChatResponse(responseBody);
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidOperationException("AI provider returned an empty response.");
+        return text;
     }
+
+    private async Task<string> CallGeminiProviderAsync(
+        string baseUrl,
+        string apiKey,
+        string model,
+        List<CoreModels.ChatMessage> messages)
+    {
+        if (!baseUrl.Contains("/v1beta", StringComparison.OrdinalIgnoreCase) &&
+            !baseUrl.Contains("/v1", StringComparison.OrdinalIgnoreCase))
+            baseUrl += "/v1beta";
+
+        var contents = new JsonArray();
+        var systemMessages = new List<string>();
+        foreach (var message in messages)
+        {
+            if (message.Role.Equals("system", StringComparison.OrdinalIgnoreCase))
+            {
+                systemMessages.Add(message.Content);
+                continue;
+            }
+
+            contents.Add(new JsonObject
+            {
+                ["role"] = message.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user",
+                ["parts"] = new JsonArray(new JsonObject { ["text"] = message.Content })
+            });
+        }
+
+        var payload = new JsonObject { ["contents"] = contents };
+        var systemText = string.Join("\n\n", systemMessages);
+        if (!string.IsNullOrWhiteSpace(systemText))
+            payload["systemInstruction"] = new JsonObject
+            {
+                ["parts"] = new JsonArray(new JsonObject { ["text"] = systemText })
+            };
+
+        var url = $"{baseUrl.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        using var response = await _httpClientFactory.CreateClient("FocusFlow.AI").SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Gemini returned HTTP {(int)response.StatusCode}: {TruncateAiError(body)}");
+
+        using var doc = JsonDocument.Parse(body);
+        var parts = doc.RootElement.GetProperty("candidates")[0]
+            .GetProperty("content").GetProperty("parts");
+        var result = string.Concat(parts.EnumerateArray()
+            .Where(p => p.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
+            .Select(p => p.GetProperty("text").GetString()));
+        return string.IsNullOrWhiteSpace(result)
+            ? throw new InvalidOperationException("Gemini returned an empty response.")
+            : result;
+    }
+
+    private async Task<string> CallAnthropicProviderAsync(
+        string baseUrl,
+        string apiKey,
+        string model,
+        int maxTokens,
+        List<CoreModels.ChatMessage> messages)
+    {
+        var endpointBase = baseUrl.TrimEnd('/');
+        if (endpointBase.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+            endpointBase = endpointBase[..^3];
+
+        var systemText = string.Join("\n\n", messages
+            .Where(m => m.Role.Equals("system", StringComparison.OrdinalIgnoreCase))
+            .Select(m => m.Content));
+        var contentMessages = new JsonArray();
+        foreach (var message in messages.Where(m => !m.Role.Equals("system", StringComparison.OrdinalIgnoreCase)))
+        {
+            contentMessages.Add(new JsonObject
+            {
+                ["role"] = message.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user",
+                ["content"] = message.Content
+            });
+        }
+
+        var payload = new JsonObject
+        {
+            ["model"] = model,
+            ["max_tokens"] = Math.Clamp(maxTokens <= 0 ? 2048 : maxTokens, 1, 32768),
+            ["messages"] = contentMessages
+        };
+        if (!string.IsNullOrWhiteSpace(systemText)) payload["system"] = systemText;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpointBase + "/v1/messages")
+        {
+            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        request.Headers.TryAddWithoutValidation("x-api-key", apiKey);
+        request.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+
+        using var response = await _httpClientFactory.CreateClient("FocusFlow.AI").SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Anthropic returned HTTP {(int)response.StatusCode}: {TruncateAiError(body)}");
+
+        using var doc = JsonDocument.Parse(body);
+        var content = doc.RootElement.GetProperty("content");
+        var result = string.Concat(content.EnumerateArray()
+            .Where(part => part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
+            .Select(part => part.GetProperty("text").GetString()));
+        return string.IsNullOrWhiteSpace(result)
+            ? throw new InvalidOperationException("Anthropic returned an empty response.")
+            : result;
+    }
+
+    private static string ResolveProviderApiKey(CoreModels.AIProvider provider)
+    {
+        if (!string.IsNullOrWhiteSpace(provider.ApiKey))
+            return provider.ApiKey.Trim();
+
+        var name = provider.ProviderType switch
+        {
+            CoreModels.AiProviderType.OPENAI => "OPENAI_API_KEY",
+            CoreModels.AiProviderType.GEMINI => "GEMINI_API_KEY",
+            CoreModels.AiProviderType.OPENROUTER => "OPENROUTER_API_KEY",
+            CoreModels.AiProviderType.FIREBASE_AI => "FOCUSFLOW_GEMINI_API_KEY",
+            _ => "FOCUSFLOW_AI_API_KEY"
+        };
+        return Environment.GetEnvironmentVariable(name)?.Trim() ?? "";
+    }
+
+    private static string DefaultProviderBaseUrl(CoreModels.AiProviderType type) => type switch
+    {
+        CoreModels.AiProviderType.FREE_LLM_API => FreeLlmApiDefaults.DefaultBaseUrl,
+        CoreModels.AiProviderType.OPENAI => "https://api.openai.com/v1",
+        CoreModels.AiProviderType.GEMINI => "https://generativelanguage.googleapis.com/v1beta",
+        CoreModels.AiProviderType.OPENROUTER => "https://openrouter.ai/api/v1",
+        _ => ""
+    };
+
+    private static string DefaultProviderModel(CoreModels.AiProviderType type) => type switch
+    {
+        CoreModels.AiProviderType.FREE_LLM_API => FreeLlmApiDefaults.DefaultModel,
+        CoreModels.AiProviderType.OPENAI => "gpt-4o-mini",
+        CoreModels.AiProviderType.GEMINI => "gemini-2.0-flash",
+        CoreModels.AiProviderType.OPENROUTER => "openai/gpt-4o-mini",
+        _ => "gpt-4o-mini"
+    };
+
+    private static string ResolveOpenAiBaseUrl(string baseUrl)
+    {
+        var clean = baseUrl.TrimEnd('/');
+        if (clean.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            return clean;
+        return clean.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+            ? clean + "/chat/completions"
+            : clean + "/v1/chat/completions";
+    }
+
+    private static string NormalizeProviderRole(string role) =>
+        role.Equals("assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" :
+        role.Equals("system", StringComparison.OrdinalIgnoreCase) ? "system" : "user";
+
+    private static string TruncateAiError(string value) =>
+        value.Length <= 500 ? value : value[..500] + "…";
+}
 }
 
 public class BlockingService : IBlockingService
