@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:FocusFlow.Desktop.ViewModels"
              xmlns:local="clr-namespace:FocusFlow.Desktop.Views"
+             xmlns:widgets="clr-namespace:FocusFlow.Desktop.Views.Widgets"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="1000"
@@ -98,19 +99,19 @@
                             <ContentControl Content="{Binding}">
                                 <ContentControl.Resources>
                                     <DataTemplate DataType="{x:Type vm:FocusTimerWidgetViewModel}">
-                                        <local:FocusTimerWidget />
+                                        <widgets:FocusTimerWidget />
                                     </DataTemplate>
                                     <DataTemplate DataType="{x:Type vm:TodaysProgressWidgetViewModel}">
-                                        <local:TodaysProgressWidget />
+                                        <widgets:TodaysProgressWidget />
                                     </DataTemplate>
                                     <DataTemplate DataType="{x:Type vm:StreakWidgetViewModel}">
-                                        <local:StreakWidget />
+                                        <widgets:StreakWidget />
                                     </DataTemplate>
                                     <DataTemplate DataType="{x:Type vm:UpcomingSessionsWidgetViewModel}">
-                                        <local:UpcomingSessionsWidget />
+                                        <widgets:UpcomingSessionsWidget />
                                     </DataTemplate>
                                     <DataTemplate DataType="{x:Type vm:SubjectBreakdownWidgetViewModel}">
-                                        <local:SubjectBreakdownWidget />
+                                        <widgets:SubjectBreakdownWidget />
                                     </DataTemplate>
                                 </ContentControl.Resources>
                             </ContentControl>

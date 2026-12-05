@@ -345,7 +345,7 @@ public class SystemTrayService : ISystemTrayService
     {
         _taskbarIcon = new TaskbarIcon
         {
-            Icon = Application.Current.Resources["AppIcon"] as System.Drawing.Icon ?? CreateDefaultIcon(),
+            Icon = LoadFocusFlowIcon(),
             ToolTipText = "FocusFlow - Ready to focus",
             Visibility = Visibility.Visible
         };
@@ -355,6 +355,32 @@ public class SystemTrayService : ISystemTrayService
 
         _taskbarIcon.TrayLeftMouseUp += (s, e) => ShowMainWindowRequested?.Invoke();
         _taskbarIcon.TrayRightMouseUp += (s, e) => _contextMenu?.IsOpen = true;
+    }
+
+    private System.Drawing.Icon LoadFocusFlowIcon()
+    {
+        try
+        {
+            var resource = Application.GetResourceStream(
+                new Uri("pack://application:,,,/Assets/focusflow.ico", UriKind.Absolute));
+
+            if (resource != null)
+            {
+                using (resource.Stream)
+                using (var icon = new System.Drawing.Icon(resource.Stream))
+                {
+                    return (System.Drawing.Icon)icon.Clone();
+                }
+            }
+
+            _logger.LogWarning("FocusFlow icon resource was not found; using generated fallback icon.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not load the FocusFlow icon resource; using generated fallback icon.");
+        }
+
+        return CreateDefaultIcon();
     }
 
     private System.Drawing.Icon CreateDefaultIcon()

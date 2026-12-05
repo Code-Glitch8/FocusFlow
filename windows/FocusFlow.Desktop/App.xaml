@@ -4,8 +4,7 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:vm="clr-namespace:FocusFlow.Desktop.ViewModels"
              xmlns:views="clr-namespace:FocusFlow.Desktop.Views"
-             xmlns:widgets="clr-namespace:FocusFlow.Desktop.Views.Widgets"
-             StartupUri="MainWindow.xaml">
+             xmlns:widgets="clr-namespace:FocusFlow.Desktop.Views.Widgets">
 
     <Application.Resources>
         <ResourceDictionary>

@@ -12,19 +12,16 @@
     <Style x:Key="Heading1" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlock}">
         <Setter Property="FontSize" Value="32" />
         <Setter Property="FontWeight" Value="700" />
-        <Setter Property="LetterSpacing" Value="-0.5" />
     </Style>
 
     <Style x:Key="Heading2" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlock}">
         <Setter Property="FontSize" Value="24" />
         <Setter Property="FontWeight" Value="600" />
-        <Setter Property="LetterSpacing" Value="0" />
     </Style>
 
     <Style x:Key="Heading3" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlock}">
         <Setter Property="FontSize" Value="20" />
         <Setter Property="FontWeight" Value="600" />
-        <Setter Property="LetterSpacing" Value="0.15" />
     </Style>
 
     <Style x:Key="BodyLarge" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlock}">
@@ -54,15 +51,11 @@
     <Style x:Key="LabelMedium" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlock}">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="500" />
-        <Setter Property="LetterSpacing" Value="0.5" />
-        <Setter Property="TextTransform" Value="Uppercase" />
     </Style>
 
     <Style x:Key="LabelSmall" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlock}">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="500" />
-        <Setter Property="LetterSpacing" Value="0.5" />
-        <Setter Property="TextTransform" Value="Uppercase" />
     </Style>
 
     <!-- Monospace Styles for Timer -->
