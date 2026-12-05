@@ -13,6 +13,9 @@ public class AiChatRequest
     public int MaxTokens { get; set; }
     public string? Provider { get; set; }
     public string? RoutingMode { get; set; }
+    public string? BaseUrl { get; set; }
+    public string? ApiKey { get; set; }
+    public string? Model { get; set; }
     public bool Stream { get; set; }
 }
 

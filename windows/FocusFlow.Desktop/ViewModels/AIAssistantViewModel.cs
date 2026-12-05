@@ -261,6 +261,9 @@ public partial class AIAssistantViewModel : BaseViewModel
                     MaxTokens = MaxTokens,
                     Provider = SelectedProvider?.Id,
                     RoutingMode = SelectedRoutingMode,
+                    BaseUrl = SelectedProvider?.BaseUrl,
+                    Model = SelectedProvider?.Model,
+                    ApiKey = GetProviderApiKey(SelectedProvider?.Id),
                     Stream = true
                 };
 
@@ -293,6 +296,26 @@ public partial class AIAssistantViewModel : BaseViewModel
             {
                 IsLoading = false;
             }
+        }
+
+        private string GetProviderApiKey(string? providerId)
+        {
+            var id = (providerId ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(id)) return string.Empty;
+
+            var environmentName = id switch
+            {
+                "openai" => "OPENAI_API_KEY",
+                "google" or "gemini" => "GEMINI_API_KEY",
+                "anthropic" => "ANTHROPIC_API_KEY",
+                "openrouter" => "OPENROUTER_API_KEY",
+                _ => "FOCUSFLOW_AI_API_KEY"
+            };
+
+            var saved = _settingsService.GetValue($"AI.{id}.ApiKey", string.Empty);
+            return string.IsNullOrWhiteSpace(saved)
+                ? Environment.GetEnvironmentVariable(environmentName) ?? string.Empty
+                : saved;
         }
 
         private async Task NewChatAsync()
