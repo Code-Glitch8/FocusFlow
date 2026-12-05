@@ -63,4 +63,49 @@ public sealed class DomainCoreTests
         Assert.Equal(0, result.BreakMinutes);
         Assert.False(result.IsLongBreak);
     }
+
+    [Theory]
+    [InlineData("chrome", "chrome.exe")]
+    [InlineData("Discord", "discord")]
+    [InlineData("steam", "STEAM.EXE")]
+    public void WindowsProcessPolicy_MatchesExplicitProcessNames(string processName, string rule)
+    {
+        Assert.True(WindowsProcessPolicy.ShouldBlock(processName, null, new[] { rule }));
+    }
+
+    [Fact]
+    public void WindowsProcessPolicy_MatchesExecutablePath()
+    {
+        Assert.True(WindowsProcessPolicy.ShouldBlock(
+            "Discord",
+            @"C:\Users\Student\AppData\Local\Discord\Discord.exe",
+            new[] { "Discord.exe" }));
+    }
+
+    [Fact]
+    public void WindowsProcessPolicy_DoesNotBlockWhenNoExplicitAppsAreConfigured()
+    {
+        Assert.False(WindowsProcessPolicy.ShouldBlock("chrome", null, Array.Empty<string>()));
+    }
+
+    [Theory]
+    [InlineData("explorer")]
+    [InlineData("winlogon")]
+    [InlineData("svchost")]
+    [InlineData("lsass")]
+    [InlineData("FocusFlow")]
+    public void WindowsProcessPolicy_NeverBlocksProtectedProcesses(string processName)
+    {
+        Assert.False(WindowsProcessPolicy.ShouldBlock(processName, null, new[] { processName }));
+    }
+
+    [Fact]
+    public void WindowsProcessPolicy_AllowedAppTakesPriorityOverBlockRule()
+    {
+        Assert.False(WindowsProcessPolicy.ShouldBlock(
+            "chrome",
+            @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            new[] { "chrome" },
+            new[] { "chrome.exe" }));
+    }
 }

@@ -3304,47 +3304,35 @@ public class HolidayRepository : IHolidayRepository
 public class NativeMessagingHost : INativeMessagingHost
 {
     private readonly ILogger<NativeMessagingHost> _logger;
-    private bool _isExtensionEnabled = false;
-    private bool _isRunning = false;
 
     public NativeMessagingHost(ILogger<NativeMessagingHost> logger)
     {
         _logger = logger;
     }
 
-    public bool IsExtensionEnabled => _isExtensionEnabled;
+    // The Windows browser-extension project does not yet contain a native host executable
+    // or a functioning stdio protocol. Never report a simulated connection as successful.
+    public bool IsExtensionEnabled => false;
 
-    public async Task<bool> EnableExtensionAsync()
+    public Task<bool> EnableExtensionAsync()
     {
-        _isExtensionEnabled = true;
-        await Task.CompletedTask;
-        return true;
+        _logger.LogWarning("Browser extension cannot be enabled: the native messaging host is not implemented.");
+        return Task.FromResult(false);
     }
 
-    public async Task<bool> DisableExtensionAsync()
+    public Task<bool> DisableExtensionAsync() => Task.FromResult(true);
+
+    public Task<bool> TestConnectionAsync()
     {
-        _isExtensionEnabled = false;
-        await Task.CompletedTask;
-        return true;
+        _logger.LogWarning("Browser extension connection test failed: no native messaging host is installed.");
+        return Task.FromResult(false);
     }
 
-    public async Task<bool> TestConnectionAsync()
+    public Task<bool> StartAsync()
     {
-        await Task.CompletedTask;
-        return _isExtensionEnabled;
+        _logger.LogWarning("Browser website blocking is unavailable: no native messaging host is installed.");
+        return Task.FromResult(false);
     }
 
-    public async Task<bool> StartAsync()
-    {
-        _isRunning = true;
-        await Task.CompletedTask;
-        return true;
-    }
-
-    public async Task<bool> StopAsync()
-    {
-        _isRunning = false;
-        await Task.CompletedTask;
-        return true;
-    }
+    public Task<bool> StopAsync() => Task.FromResult(true);
 }

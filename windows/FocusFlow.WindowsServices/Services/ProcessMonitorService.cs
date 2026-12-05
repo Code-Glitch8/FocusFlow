@@ -144,64 +144,20 @@ public class ProcessMonitorService : BackgroundService
 
     private bool ShouldBlock(Process process)
     {
-        var processName = process.ProcessName;
-        if (IsSystemProcess(processName) || IsFocusFlowProcess(processName))
-            return false;
-
-        var configured = _currentConfig.BlockedApps ?? Array.Empty<string>();
-        if (configured.Count == 0)
-            return false;
-
-        var identifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            NormalizeProcessIdentifier(processName)
-        };
-
+        string? executablePath = null;
         try
         {
-            var path = process.MainModule?.FileName;
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                identifiers.Add(NormalizeProcessIdentifier(path));
-                identifiers.Add(NormalizeProcessIdentifier(Path.GetFileNameWithoutExtension(path)));
-            }
+            executablePath = process.MainModule?.FileName;
         }
         catch
         {
             // Some system/other-user processes deny MainModule access.
         }
 
-        return configured.Any(value =>
-            identifiers.Contains(NormalizeProcessIdentifier(value)) ||
-            identifiers.Contains(NormalizeProcessIdentifier(Path.GetFileNameWithoutExtension(value))));
-    }
-
-    private static string NormalizeProcessIdentifier(string value)
-    {
-        var candidate = value.Trim().Trim('"');
-        candidate = Path.GetFileName(candidate);
-        return Path.GetFileNameWithoutExtension(candidate);
-    }
-
-    private static bool IsFocusFlowProcess(string processName) =>
-        processName.Equals("FocusFlow", StringComparison.OrdinalIgnoreCase);
-
-    private bool IsSystemProcess(string processName)
-    {
-        // These processes are deliberately never targeted by app blocking.
-        // Windows desktop shell, security, service, input and graphics processes are protected.
-        return WindowsSystemProcesses.Contains(processName);
-    }
-
-    private static readonly HashSet<string> WindowsSystemProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "system", "registry", "smss", "csrss", "wininit", "winlogon", "services",
-        "lsass", "lsm", "svchost", "spoolsv", "taskhost", "taskhostw", "dwm",
-        "explorer", "taskmgr", "conhost", "fontdrvhost", "memory compression",
-        "system idle process", "sihost", "ctfmon", "runtimebroker", "dllhost",
-        "audiodg", "securityhealthservice", "securityhealthsystray", "wudfhost",
-        "searchhost", "startmenuexperiencehost", "shellexperiencehost", "applicationframehost"
-    };
+        return WindowsProcessPolicy.ShouldBlock(
+            process.ProcessName,
+            executablePath,
+            _currentConfig.BlockedApps);
 
     private bool IsSystemProcess(string processName)
     {

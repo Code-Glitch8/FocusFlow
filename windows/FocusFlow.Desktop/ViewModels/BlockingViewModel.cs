@@ -400,9 +400,11 @@ public partial class BlockingViewModel : BaseViewModel
                             Priority = r.Priority
                         }).ToList()
                     };
-                    await _blockingService.StartBlockingAsync(config);
-                    IsBlockingActive = true;
-                    BlockingStatus = "Active - Protecting Focus";
+                    var started = await _blockingService.StartBlockingAsync(config);
+                    IsBlockingActive = started;
+                    BlockingStatus = started
+                        ? "Active - selected desktop apps will be closed when detected"
+                        : "Inactive - add at least one desktop app rule; website blocking is not available yet";
                 }
                 await RefreshStatusAsync();
             }
@@ -423,14 +425,17 @@ public partial class BlockingViewModel : BaseViewModel
                     "FocusFlow", "NativeMessagingHost");
                 var hostDest = Path.Combine(hostDestDir, "FocusFlow.NativeMessagingHost.exe");
 
-                Directory.CreateDirectory(hostDestDir);
-
-                if (File.Exists(hostSource))
+                if (!File.Exists(hostSource))
                 {
-                    File.Copy(hostSource, hostDest, true);
+                    throw new FileNotFoundException(
+                        "The Windows native messaging host executable is not included in this build. Browser extension installation is not available yet.",
+                        hostSource);
                 }
 
-                // Install registry entries for Chrome/Edge
+                Directory.CreateDirectory(hostDestDir);
+                File.Copy(hostSource, hostDest, true);
+
+                // The native messaging host must be shipped and registered before browsers can connect.
                 await InstallNativeMessagingRegistryAsync();
 
                 // Show instructions for browser extension
