@@ -506,7 +506,6 @@ class FirestoreSyncRepository(
         val docPath = "users/$userId/preferences/$PREF_DOC_ID"
         return try {
             val uid = requireMatchingUser(userId)
-            val wifiCode = settings.wifiSyncCode.trim().take(32).ifEmpty { "FF-4821" }
             val docRef = db.collection("users").document(uid).collection("preferences").document(PREF_DOC_ID)
             val existing = docRef.get().await()
             if (existing.exists()) {
@@ -518,7 +517,6 @@ class FirestoreSyncRepository(
                         "autoSummaryEnabled" to settings.autoSummaryEnabled,
                         "voiceOfflineOnly" to settings.voiceOfflineOnly,
                         "blockYoutubeShorts" to settings.blockYoutubeShorts.name,
-                        "wifiSyncCode" to wifiCode,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -531,7 +529,6 @@ class FirestoreSyncRepository(
                         "autoSummaryEnabled" to settings.autoSummaryEnabled,
                         "voiceOfflineOnly" to settings.voiceOfflineOnly,
                         "blockYoutubeShorts" to settings.blockYoutubeShorts.name,
-                        "wifiSyncCode" to wifiCode,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
