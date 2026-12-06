@@ -826,7 +826,7 @@ fun DataSettingsScreen(
                         Text(if (state.cloudSyncBusy) "Syncing Google account…" else "Sync now")
                     }
                     Text(
-                        "Sign in with the same Google account in FocusFlow on each device. Local Wi-Fi pairing and manual device-to-device transfer have been removed.",
+                        "Sign in with the same Google account in FocusFlow on each device to keep the supported study workspace in sync.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
