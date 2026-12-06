@@ -79,16 +79,27 @@ jobs:
           $exe = (Resolve-Path "artifacts/windows/FocusFlow.exe").Path
           $log = Join-Path $env:LOCALAPPDATA "FocusFlow/Logs/startup.log"
           if (Test-Path $log) { Remove-Item $log -Force }
+          $env:FOCUSFLOW_CI_SMOKE_TEST = "1"
           $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          Remove-Item Env:\FOCUSFLOW_CI_SMOKE_TEST
           Start-Sleep -Seconds 12
           $process.Refresh()
+          $startupLog = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
           if ($process.HasExited) {
             Write-Host "FocusFlow exited during GUI startup. Exit code: $($process.ExitCode)"
-            if (Test-Path $log) { Get-Content $log | Write-Host }
-            else { Write-Host "No managed startup log was created; failure may occur before App construction." }
+            if ($startupLog) { Write-Host $startupLog }
+            else { Write-Host "No startup log was created; failure may occur before App construction." }
             exit 1
           }
-          Write-Host "FocusFlow remained running for 12 seconds after launch."
+          if ($startupLog -notmatch "Main window shown successfully") {
+            Write-Host "FocusFlow stayed alive but did not reach the main-window milestone."
+            if ($startupLog) { Write-Host $startupLog }
+            else { Write-Host "No startup log was created." }
+            Stop-Process -Id $process.Id -Force
+            exit 1
+          }
+          Write-Host "FocusFlow reached the main-window milestone and stayed alive for 12 seconds."
+          Write-Host $startupLog
           Stop-Process -Id $process.Id -Force
 
       - name: Verify executable and generate checksum
