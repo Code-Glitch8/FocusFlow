@@ -27,6 +27,23 @@ public partial class App : Application
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "FocusFlow", "Logs", "startup.log");
 
+    public App()
+    {
+        // AppDomain handler is installed before generated App.xaml initialization.
+        // This captures XAML/resource initialization failures that occur before OnStartup.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+                RecordStartupFailure(exception);
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            RecordStartupFailure(args.Exception);
+            args.SetObserved();
+        };
+        WriteStartupDiagnostic("App object constructed; loading WPF application resources.");
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         try
@@ -206,17 +223,6 @@ public partial class App : Application
             Shutdown(-1);
         };
 
-        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-        {
-            if (args.ExceptionObject is Exception exception)
-                RecordStartupFailure(exception);
-        };
-
-        TaskScheduler.UnobservedTaskException += (_, args) =>
-        {
-            RecordStartupFailure(args.Exception);
-            args.SetObserved();
-        };
     }
 
     private void WriteStartupDiagnostic(string message)
