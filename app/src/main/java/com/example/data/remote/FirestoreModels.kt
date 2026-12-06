@@ -96,7 +96,6 @@ data class CloudPreferences(
     val autoSummaryEnabled: Boolean = true,
     val voiceOfflineOnly: Boolean = false,
     val blockYoutubeShorts: String = "DURING_SESSIONS",
-    val wifiSyncCode: String = "FF-4821",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
