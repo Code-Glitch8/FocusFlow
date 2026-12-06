@@ -107,6 +107,7 @@ service cloud.firestore {
              data.autoSummaryEnabled is bool &&
              data.voiceOfflineOnly is bool &&
              data.blockYoutubeShorts in ['OFF', 'DURING_SESSIONS', 'ALWAYS'] &&
+             (!('wifiSyncCode' in data) || (data.wifiSyncCode is string && data.wifiSyncCode.size() >= 1 && data.wifiSyncCode.size() <= 32)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -247,7 +248,7 @@ service cloud.firestore {
 
         allow create: if isOwner(userId) &&
                          isValidId(prefId) &&
-                         incoming().keys().hasAll(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'wifiSyncCode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasAll(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'wifiSyncCode', 'createdAt', 'updatedAt']) &&
                          isValidPreferences(incoming());
 
