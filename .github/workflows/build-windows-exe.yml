@@ -73,6 +73,24 @@ jobs:
           -p:EnableCompressionInSingleFile=true
           --output artifacts/windows
 
+      - name: Smoke-test Windows GUI startup
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "artifacts/windows/FocusFlow.exe").Path
+          $log = Join-Path $env:LOCALAPPDATA "FocusFlow/Logs/startup.log"
+          if (Test-Path $log) { Remove-Item $log -Force }
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          Start-Sleep -Seconds 12
+          $process.Refresh()
+          if ($process.HasExited) {
+            Write-Host "FocusFlow exited during GUI startup. Exit code: $($process.ExitCode)"
+            if (Test-Path $log) { Get-Content $log | Write-Host }
+            else { Write-Host "No managed startup log was created; failure may occur before App construction." }
+            exit 1
+          }
+          Write-Host "FocusFlow remained running for 12 seconds after launch."
+          Stop-Process -Id $process.Id -Force
+
       - name: Verify executable and generate checksum
         shell: pwsh
         run: |
