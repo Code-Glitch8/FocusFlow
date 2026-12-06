@@ -337,7 +337,6 @@ test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and owne
       autoSummaryEnabled: true,
       voiceOfflineOnly: false,
       blockYoutubeShorts: "DURING_SESSIONS",
-      wifiSyncCode: "FF-4821",
       createdAt: created,
       updatedAt: created,
     })
