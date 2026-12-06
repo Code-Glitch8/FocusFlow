@@ -37,9 +37,6 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_LAUNCH_SNAPGPT = booleanPreferencesKey("auto_launch_snapgpt")
         val SNAPGPT_PACKAGE = stringPreferencesKey("snapgpt_package")
         val ACTIVE_PROVIDER_ID = stringPreferencesKey("active_provider_id")
-        val WIFI_SYNC_CODE = stringPreferencesKey("wifi_sync_code")
-        val WIFI_SYNC_LAST_AT = longPreferencesKey("wifi_sync_last_at")
-        val WIFI_SYNC_LAST_PEER = stringPreferencesKey("wifi_sync_last_peer")
         val CHAPTER_CONFIDENCE_JSON = stringPreferencesKey("chapter_confidence_json")
         val WIDGET_PRESET_TASKS_JSON = stringPreferencesKey("widget_preset_tasks_json")
         val ANDROID_WIDGET_BINDINGS_JSON = stringPreferencesKey("android_widget_bindings_json")
@@ -62,9 +59,6 @@ class SettingsDataStore(private val context: Context) {
             autoLaunchSnapGpt = prefs[Keys.AUTO_LAUNCH_SNAPGPT] ?: false,
             snapGptPackage = prefs[Keys.SNAPGPT_PACKAGE] ?: "com.snapgpt.assistant",
             activeProviderId = prefs[Keys.ACTIVE_PROVIDER_ID]?.ifBlank { null },
-            wifiSyncCode = prefs[Keys.WIFI_SYNC_CODE] ?: "FF-4821",
-            wifiSyncLastSyncedAt = prefs[Keys.WIFI_SYNC_LAST_AT],
-            wifiSyncLastPeer = prefs[Keys.WIFI_SYNC_LAST_PEER]?.ifBlank { null },
             chapterConfidence = parseConfidenceJson(prefs[Keys.CHAPTER_CONFIDENCE_JSON]),
             widgetPresetTasks = parseWidgetTasksJson(prefs[Keys.WIDGET_PRESET_TASKS_JSON]),
             androidWidgetBindings = parseWidgetBindingsJson(prefs[Keys.ANDROID_WIDGET_BINDINGS_JSON]),
@@ -96,9 +90,6 @@ class SettingsDataStore(private val context: Context) {
                 autoLaunchSnapGpt = prefs[Keys.AUTO_LAUNCH_SNAPGPT] ?: false,
                 snapGptPackage = prefs[Keys.SNAPGPT_PACKAGE] ?: "com.snapgpt.assistant",
                 activeProviderId = prefs[Keys.ACTIVE_PROVIDER_ID]?.ifBlank { null },
-                wifiSyncCode = prefs[Keys.WIFI_SYNC_CODE] ?: "FF-4821",
-                wifiSyncLastSyncedAt = prefs[Keys.WIFI_SYNC_LAST_AT],
-                wifiSyncLastPeer = prefs[Keys.WIFI_SYNC_LAST_PEER]?.ifBlank { null },
                 chapterConfidence = parseConfidenceJson(prefs[Keys.CHAPTER_CONFIDENCE_JSON]),
                 widgetPresetTasks = parseWidgetTasksJson(prefs[Keys.WIDGET_PRESET_TASKS_JSON]),
                 androidWidgetBindings = parseWidgetBindingsJson(prefs[Keys.ANDROID_WIDGET_BINDINGS_JSON]),
@@ -121,17 +112,6 @@ class SettingsDataStore(private val context: Context) {
                 prefs[Keys.ACTIVE_PROVIDER_ID] = next.activeProviderId
             } else {
                 prefs.remove(Keys.ACTIVE_PROVIDER_ID)
-            }
-            prefs[Keys.WIFI_SYNC_CODE] = next.wifiSyncCode
-            if (next.wifiSyncLastSyncedAt != null) {
-                prefs[Keys.WIFI_SYNC_LAST_AT] = next.wifiSyncLastSyncedAt
-            } else {
-                prefs.remove(Keys.WIFI_SYNC_LAST_AT)
-            }
-            if (next.wifiSyncLastPeer != null) {
-                prefs[Keys.WIFI_SYNC_LAST_PEER] = next.wifiSyncLastPeer
-            } else {
-                prefs.remove(Keys.WIFI_SYNC_LAST_PEER)
             }
             prefs[Keys.CHAPTER_CONFIDENCE_JSON] = JSONObject().apply {
                 next.chapterConfidence.forEach { (k, v) -> put(k.toString(), v) }
