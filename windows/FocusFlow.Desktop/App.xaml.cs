@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace FocusFlow.Desktop;
 
@@ -22,9 +23,17 @@ public partial class App : Application
     private IHost? _host;
     private Mutex? _singleInstanceMutex;
     private bool _ownsSingleInstanceMutex;
+    private readonly string _diagnosticLogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "FocusFlow", "Logs", "startup.log");
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        try
+        {
+        AttachGlobalExceptionDiagnostics();
+        WriteStartupDiagnostic("Startup sequence started.");
+
         // Single instance enforcement
         var appName = "FocusFlow_SingleInstance_" + Assembly.GetExecutingAssembly().GetName().Name;
         _singleInstanceMutex = new Mutex(true, appName, out bool createdNew);
@@ -120,6 +129,8 @@ public partial class App : Application
 
         _host = builder.Build();
 
+        WriteStartupDiagnostic("Dependency injection container built.");
+
         // Initialize database
         using (var scope = _host.Services.CreateScope())
         {
@@ -130,6 +141,7 @@ public partial class App : Application
             var context = scope.ServiceProvider.GetRequiredService<FocusFlowDbContext>();
             await SeedData.EnsureSeedDataAsync(context);
         }
+        WriteStartupDiagnostic("Database initialized and seed data checked.");
 
         // Start background services
         var processMonitor = _host.Services.GetRequiredService<FocusFlow.WindowsServices.Services.ProcessMonitorService>();
@@ -146,14 +158,17 @@ public partial class App : Application
 
         // Start the host
         await _host.StartAsync();
+        WriteStartupDiagnostic("Background services started.");
 
         // Initialize theme
         var themeService = _host.Services.GetRequiredService<IThemeService>();
         await themeService.InitializeAsync();
+        WriteStartupDiagnostic("Theme initialized.");
 
         // Initialize system tray
         var systemTray = _host.Services.GetRequiredService<ISystemTrayService>();
         systemTray.Initialize();
+        WriteStartupDiagnostic("System tray initialized.");
 
         // Show main window
         var mainWindow = new MainWindow
@@ -161,8 +176,79 @@ public partial class App : Application
             DataContext = _host.Services.GetRequiredService<MainWindowViewModel>()
         };
         mainWindow.Show();
+        WriteStartupDiagnostic("Main window shown successfully.");
 
         base.OnStartup(e);
+        }
+        catch (Exception ex)
+        {
+            var logPath = RecordStartupFailure(ex);
+            MessageBox.Show(
+                $"FocusFlow could not start.\n\n{ex.GetType().Name}: {ex.Message}\n\nA diagnostic log was saved here:\n{logPath}",
+                "FocusFlow startup error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown(-1);
+        }
+    }
+
+    private void AttachGlobalExceptionDiagnostics()
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            var logPath = RecordStartupFailure(args.Exception);
+            MessageBox.Show(
+                $"FocusFlow encountered an unexpected error and will close.\n\n{args.Exception.Message}\n\nLog: {logPath}",
+                "FocusFlow error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            args.Handled = true;
+            Shutdown(-1);
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+                RecordStartupFailure(exception);
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            RecordStartupFailure(args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private void WriteStartupDiagnostic(string message)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(_diagnosticLogPath)!;
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(_diagnosticLogPath, $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}");
+        }
+        catch
+        {
+            // Diagnostics must never prevent the application from starting.
+        }
+    }
+
+    private string RecordStartupFailure(Exception exception)
+    {
+        var details = $"[{DateTimeOffset.Now:O}] UNHANDLED ERROR{Environment.NewLine}{exception}{Environment.NewLine}{new string('-', 72)}{Environment.NewLine}";
+        try
+        {
+            var directory = Path.GetDirectoryName(_diagnosticLogPath)!;
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(_diagnosticLogPath, details);
+            return _diagnosticLogPath;
+        }
+        catch
+        {
+            var fallbackPath = Path.Combine(Path.GetTempPath(), "FocusFlow-startup.log");
+            try { File.AppendAllText(fallbackPath, details); } catch { }
+            return fallbackPath;
+        }
     }
 
     protected override async void OnExit(ExitEventArgs e)
