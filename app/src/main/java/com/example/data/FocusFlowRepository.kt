@@ -1230,7 +1230,6 @@ class FocusFlowRepository(
         put("autoSummaryEnabled", s.autoSummaryEnabled)
         put("autoLaunchSnapGpt", s.autoLaunchSnapGpt)
         put("snapGptPackage", s.snapGptPackage)
-        put("wifiSyncCode", s.wifiSyncCode)
     }
 
     private suspend fun applySettingsJson(o: JSONObject) {
@@ -1247,8 +1246,7 @@ class FocusFlowRepository(
                 voiceOfflineOnly = o.optBoolean("voiceOfflineOnly", current.voiceOfflineOnly),
                 autoSummaryEnabled = o.optBoolean("autoSummaryEnabled", current.autoSummaryEnabled),
                 autoLaunchSnapGpt = o.optBoolean("autoLaunchSnapGpt", current.autoLaunchSnapGpt),
-                snapGptPackage = o.optString("snapGptPackage", current.snapGptPackage),
-                wifiSyncCode = o.optString("wifiSyncCode", current.wifiSyncCode)
+                snapGptPackage = o.optString("snapGptPackage", current.snapGptPackage)
             )
         }
     }

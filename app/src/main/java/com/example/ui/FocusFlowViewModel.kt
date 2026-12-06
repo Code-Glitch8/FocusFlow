@@ -62,7 +62,6 @@ import com.example.model.SubjectPlan
 import com.example.model.TaskOrigin
 import com.example.model.TasksSubTab
 import com.example.model.WidgetPresetTask
-import com.example.nativebridge.LanPeerInfo
 import com.example.nativebridge.ShieldPolicySnapshot
 import com.example.nativebridge.ShieldStateBridge
 import com.google.firebase.Firebase
@@ -126,9 +125,6 @@ data class FocusFlowUiState(
     val summaryGeneratingSessionId: Long? = null,
     val summaryError: String? = null,
     val providerTestStatus: String? = null,
-    val lanPeers: List<LanPeerInfo> = emptyList(),
-    val lanSyncMessage: String? = null,
-    val lanSyncBusy: Boolean = false,
     val toastMessage: String? = null,
     val tasksSubTab: TasksSubTab = TasksSubTab.TODAY,
     val dailyTodoBusy: Boolean = false,
@@ -184,9 +180,6 @@ class FocusFlowViewModel(
     private val _summaryGenId = MutableStateFlow<Long?>(null)
     private val _summaryError = MutableStateFlow<String?>(null)
     private val _providerTestStatus = MutableStateFlow<String?>(null)
-    private val _lanPeers = MutableStateFlow<List<LanPeerInfo>>(emptyList())
-    private val _lanMsg = MutableStateFlow<String?>(null)
-    private val _lanBusy = MutableStateFlow(false)
     private val _cloudSyncBusy = MutableStateFlow(false)
     private val _toast = MutableStateFlow<String?>(null)
     private val _tasksSubTab = MutableStateFlow(TasksSubTab.TODAY)
@@ -266,11 +259,11 @@ class FocusFlowViewModel(
         combine(_aiNotice, _summaryGenId, _summaryError, _providerTestStatus, _tasksSubTab) { an, sg, se, pt, tst ->
             ExtraAiTransient(an, sg, se, pt, tst)
         },
-        combine(_lanPeers, _lanMsg, _lanBusy, cloudSummaryFlow, _cloudSyncBusy) { lp, lm, lb, cs, cb ->
-            LanAndCloudTransient(lp, lm, lb, cs, cb)
+        combine(cloudSummaryFlow, _cloudSyncBusy) { cloudState, busy ->
+            CloudTransient(cloudState, busy)
         }
-    ) { nav, banner, voiceAi, extraAi, lanCloud ->
-        AllTransient(nav, banner, voiceAi, extraAi, lanCloud)
+    ) { nav, banner, voiceAi, extraAi, cloud ->
+        AllTransient(nav, banner, voiceAi, extraAi, cloud)
     }
 
     val uiState: StateFlow<FocusFlowUiState> = combine(
@@ -344,17 +337,14 @@ class FocusFlowViewModel(
             summaryGeneratingSessionId = tr.extraAi.summaryGenId,
             summaryError = tr.extraAi.summaryError,
             providerTestStatus = tr.extraAi.providerTestStatus,
-            lanPeers = tr.lan.peers,
-            lanSyncMessage = tr.lan.message,
-            lanSyncBusy = tr.lan.busy,
             toastMessage = tr.banner.toast,
             tasksSubTab = tr.extraAi.tasksSubTab,
             dailyTodoBusy = tr.voiceAi.dailyTodoBusy,
             triggerTodayDictate = tr.voiceAi.triggerTodayDictate,
             userEmail = userEmail,
             userDisplayName = userDisplayName,
-            cloudSyncState = tr.lan.cloudSyncState,
-            cloudSyncBusy = tr.lan.cloudSyncBusy
+            cloudSyncState = tr.cloud.state,
+            cloudSyncBusy = tr.cloud.busy
         )
     }.stateIn(
         scope = viewModelScope,
@@ -368,7 +358,6 @@ class FocusFlowViewModel(
             syncWorkspaceWithCloud(showSuccessToast = false)
         }
         startClockTicker()
-        startLanSyncHost()
     }
 
     fun syncWorkspaceWithCloud(showSuccessToast: Boolean = true) {
@@ -491,28 +480,6 @@ class FocusFlowViewModel(
                 }
             }
         }
-    }
-
-    private fun startLanSyncHost() {
-        platformBridge.startLanHost(
-            scope = viewModelScope,
-            pairingCodeProvider = { uiState.value.settings.wifiSyncCode },
-            snapshotExporter = { repository.exportDatabaseJson() },
-            onIncomingSnapshot = { peerName, json ->
-                runCatching {
-                    repository.importDatabaseJson(json)
-                    repository.updateSettings {
-                        it.copy(
-                            wifiSyncLastSyncedAt = System.currentTimeMillis(),
-                            wifiSyncLastPeer = peerName
-                        )
-                    }
-                    _lanMsg.value = "Synced snapshot from $peerName."
-                }.onFailure { err ->
-                    _lanMsg.value = "Incoming LAN sync failed: ${err.localizedMessage}"
-                }
-            }
-        )
     }
 
     override fun onCleared() {
@@ -1333,59 +1300,6 @@ class FocusFlowViewModel(
         }
     }
 
-    fun regeneratePairingCode() {
-        val code = "FF-" + (1000..9999).random()
-        updateSettings { it.copy(wifiSyncCode = code) }
-    }
-
-    fun discoverLanPeers() {
-        viewModelScope.launch {
-            _lanBusy.value = true
-            _lanMsg.value = "Scanning local Wi-Fi network..."
-            try {
-                val peers = platformBridge.discoverLanPeers(uiState.value.settings.wifiSyncCode)
-                _lanPeers.value = peers
-                _lanMsg.value = if (peers.isEmpty()) {
-                    "No FocusFlow peers responded for code ${uiState.value.settings.wifiSyncCode}. Ensure both devices share the same Wi-Fi and code."
-                } else {
-                    "Found ${peers.size} peer(s) on local Wi-Fi."
-                }
-            } catch (e: Exception) {
-                _lanMsg.value = "Discovery error: ${e.localizedMessage}"
-            } finally {
-                _lanBusy.value = false
-            }
-        }
-    }
-
-    fun syncWithLanPeer(peer: LanPeerInfo) {
-        viewModelScope.launch {
-            _lanBusy.value = true
-            _lanMsg.value = "Syncing with ${peer.deviceName}..."
-            try {
-                val localJson = repository.exportDatabaseJson()
-                val (peerName, remoteJson) = platformBridge.syncWithLanPeer(
-                    hostAddress = peer.hostAddress,
-                    port = peer.tcpPort,
-                    pairingCode = uiState.value.settings.wifiSyncCode,
-                    localSnapshotJson = localJson
-                )
-                repository.importDatabaseJson(remoteJson)
-                repository.updateSettings {
-                    it.copy(
-                        wifiSyncLastSyncedAt = System.currentTimeMillis(),
-                        wifiSyncLastPeer = peerName
-                    )
-                }
-                _lanMsg.value = "Synced successfully with $peerName."
-            } catch (e: Exception) {
-                _lanMsg.value = "LAN sync failed: ${e.localizedMessage}"
-            } finally {
-                _lanBusy.value = false
-            }
-        }
-    }
-
     fun createNewDraftId(): String = UUID.randomUUID().toString()
 
     fun generateStudyPlan(planText: String) {
@@ -1729,12 +1643,9 @@ private data class ExtraAiTransient(
     val tasksSubTab: TasksSubTab
 )
 
-private data class LanAndCloudTransient(
-    val peers: List<LanPeerInfo>,
-    val message: String?,
-    val busy: Boolean,
-    val cloudSyncState: CloudSyncUiState<CloudSyncSummary>,
-    val cloudSyncBusy: Boolean
+private data class CloudTransient(
+    val state: CloudSyncUiState<CloudSyncSummary>,
+    val busy: Boolean
 )
 
 private data class AllTransient(
@@ -1742,5 +1653,5 @@ private data class AllTransient(
     val banner: BannerTransient,
     val voiceAi: VoiceAiTransient,
     val extraAi: ExtraAiTransient,
-    val lan: LanAndCloudTransient
+    val cloud: CloudTransient
 )

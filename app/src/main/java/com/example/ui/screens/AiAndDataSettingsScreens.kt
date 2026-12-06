@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,13 +65,11 @@ import com.example.model.AiProviderProfile
 import com.example.model.AiProviderType
 import com.example.model.AppSettings
 import com.example.nativebridge.AppLauncherHelper
-import com.example.nativebridge.LanPeerInfo
 import com.example.ui.FocusFlowUiState
+import com.example.data.remote.CloudSyncUiState
 import com.example.ui.components.FocusFlowCard
 import com.example.ui.components.SectionHeader
-import com.example.ui.theme.MonoMetricMedium
 import kotlinx.coroutines.launch
-import java.util.Date
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -662,9 +658,7 @@ fun DataSettingsScreen(
     onImportDatabaseJson: (String) -> Unit,
     onExportSettingsJson: suspend () -> String,
     onImportSettingsJson: (String) -> Unit,
-    onRegenerateSyncCode: () -> Unit,
-    onDiscoverPeers: () -> Unit,
-    onSyncWithPeer: (LanPeerInfo) -> Unit,
+    onSyncCloudNow: () -> Unit,
     onClearStudyData: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
@@ -730,7 +724,7 @@ fun DataSettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Backup & Local Wi-Fi Sync") },
+                title = { Text("Backup & Google Cloud Sync") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("data_settings_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -787,64 +781,55 @@ fun DataSettingsScreen(
 
             item {
                 FocusFlowCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader("Local Wi-Fi peer sync")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text("Pairing code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(state.settings.wifiSyncCode, style = MonoMetricMedium, color = MaterialTheme.colorScheme.primary)
+                    SectionHeader("Google account cloud sync")
+                    Text(
+                        "FocusFlow uses the same Google account on Android and Chrome. Your supported study data is stored in your private Firebase workspace and syncs across devices signed in to that account.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        state.userEmail ?: "Signed in with your Google account",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    val statusText = when (val cloud = state.cloudSyncState) {
+                        CloudSyncUiState.Loading -> "Checking your Google cloud workspace…"
+                        is CloudSyncUiState.Success -> {
+                            val summary = cloud.data
+                            "Connected · ${summary.taskCount} tasks · ${summary.sessionCount} sessions · ${summary.eventCount} calendar events · ${summary.goalCount} goals · Last update: ${summary.lastUpdatedLabel}"
                         }
-                        OutlinedButton(onClick = onRegenerateSyncCode) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("New code")
-                        }
+                        is CloudSyncUiState.Error -> "Cloud status unavailable: ${cloud.message.take(180)}"
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = onDiscoverPeers,
-                        enabled = !state.lanSyncBusy,
-                        modifier = Modifier.fillMaxWidth().testTag("data_discover_peers")
+                        onClick = onSyncCloudNow,
+                        enabled = !state.cloudSyncBusy,
+                        modifier = Modifier.fillMaxWidth().testTag("data_sync_google_cloud")
                     ) {
-                        if (state.lanSyncBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        if (state.cloudSyncBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
                         } else {
-                            Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                         Spacer(Modifier.width(6.dp))
-                        Text(if (state.lanSyncBusy) "Scanning Wi-Fi..." else "Scan local Wi-Fi peers")
+                        Text(if (state.cloudSyncBusy) "Syncing Google account…" else "Sync now")
                     }
-                    state.lanSyncMessage?.let { msg ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    state.settings.wifiSyncLastSyncedAt?.let { ts ->
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Last synced with ${state.settings.wifiSyncLastPeer ?: "peer"} on ${DateFormat.format("MMM d, h:mm a", Date(ts))}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    state.lanPeers.forEach { peer ->
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(peer.deviceName, style = MaterialTheme.typography.titleMedium)
-                                Text(peer.hostAddress, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            OutlinedButton(onClick = { onSyncWithPeer(peer) }) {
-                                Text("Sync now")
-                            }
-                        }
-                    }
+                    Text(
+                        "Sign in with the same Google account in FocusFlow on each device to keep the supported study workspace in sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

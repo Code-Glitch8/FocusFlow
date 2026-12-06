@@ -433,7 +433,6 @@ fun FocusFlowApp(
                                     onToggleBubble = { b -> viewModel.updateSettings { it.copy(assistantBubbleEnabled = b) } },
                                     onToggleStrictDefault = { s -> viewModel.updateSettings { it.copy(strictDefault = s) } },
                                     onNavigate = viewModel::navigateTo,
-                                    onSyncCloudNow = { viewModel.syncWorkspaceWithCloud(showSuccessToast = true) },
                                     onSignOut = onSignOut
                                 )
                             }
@@ -536,9 +535,7 @@ fun FocusFlowApp(
                                 onImportDatabaseJson = viewModel::importDatabaseJson,
                                 onExportSettingsJson = viewModel::exportSettingsJson,
                                 onImportSettingsJson = viewModel::importSettingsJson,
-                                onRegenerateSyncCode = viewModel::regeneratePairingCode,
-                                onDiscoverPeers = viewModel::discoverLanPeers,
-                                onSyncWithPeer = viewModel::syncWithLanPeer,
+                                onSyncCloudNow = { viewModel.syncWorkspaceWithCloud(showSuccessToast = true) },
                                 onClearStudyData = viewModel::clearAllStudyData,
                                 onShowToast = viewModel::showToast
                             )

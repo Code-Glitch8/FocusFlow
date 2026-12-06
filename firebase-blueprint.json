@@ -289,10 +289,6 @@
           "enum": ["OFF", "DURING_SESSIONS", "ALWAYS"],
           "description": "YouTube Shorts blocking policy."
         },
-        "wifiSyncCode": {
-          "type": "string",
-          "description": "Peer Wi-Fi pairing code."
-        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -304,7 +300,7 @@
           "description": "Last update server timestamp (FieldValue.serverTimestamp())."
         }
       },
-      "required": ["themeMode", "strictDefault", "assistantBubbleEnabled", "autoSummaryEnabled", "voiceOfflineOnly", "blockYoutubeShorts", "wifiSyncCode", "createdAt", "updatedAt"]
+      "required": ["themeMode", "strictDefault", "assistantBubbleEnabled", "autoSummaryEnabled", "voiceOfflineOnly", "blockYoutubeShorts", "createdAt", "updatedAt"]
     }
   },
   "firestore": {

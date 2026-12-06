@@ -19,8 +19,6 @@ import com.example.model.ThemeMode
 import com.example.nativebridge.AppLauncherHelper
 import com.example.nativebridge.FocusFlowWidgetProvider
 import com.example.nativebridge.FocusTimerService
-import com.example.nativebridge.LanPeerInfo
-import com.example.nativebridge.LanSyncManager
 import com.example.nativebridge.MicFocusWidgetProvider
 import com.example.nativebridge.ShieldOverlayManager
 import com.example.nativebridge.ShieldStateBridge
@@ -28,7 +26,6 @@ import com.example.nativebridge.StudyCalendarWidgetProvider
 import com.example.nativebridge.TodayTodoWidgetProvider
 import com.example.nativebridge.UsageStatsHelper
 import com.example.nativebridge.VoiceInputManager
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import java.util.Date
@@ -39,7 +36,6 @@ import java.util.Date
  */
 class FocusFlowPlatformBridge(private val application: Application) {
     private val voiceManager = VoiceInputManager(application)
-    private var lanSyncManager: LanSyncManager? = null
 
     fun refreshWidgets() {
         FocusFlowWidgetProvider.refreshAllWidgets(application)
@@ -89,34 +85,8 @@ class FocusFlowPlatformBridge(private val application: Application) {
         voiceManager.stopListening()
     }
 
-    fun startLanHost(
-        scope: CoroutineScope,
-        pairingCodeProvider: () -> String,
-        snapshotExporter: suspend () -> String,
-        onIncomingSnapshot: suspend (String, String) -> Unit
-    ) {
-        val manager = LanSyncManager(application, scope)
-        lanSyncManager = manager
-        manager.startHostServer(pairingCodeProvider, snapshotExporter, onIncomingSnapshot)
-    }
-
-    suspend fun discoverLanPeers(pairingCode: String): List<LanPeerInfo> {
-        return lanSyncManager?.discoverPeers(pairingCode).orEmpty()
-    }
-
-    suspend fun syncWithLanPeer(
-        hostAddress: String,
-        port: Int,
-        pairingCode: String,
-        localSnapshotJson: String
-    ): Pair<String, String> {
-        val manager = lanSyncManager ?: throw IllegalStateException("LAN sync not initialized")
-        return manager.syncWithPeer(hostAddress, port, pairingCode, localSnapshotJson)
-    }
-
     fun release() {
         voiceManager.destroy()
-        lanSyncManager?.stop()
     }
 }
 
@@ -240,8 +210,7 @@ class CloudWorkspaceCoordinator(
                     assistantBubbleEnabled = cp.assistantBubbleEnabled,
                     autoSummaryEnabled = cp.autoSummaryEnabled,
                     voiceOfflineOnly = cp.voiceOfflineOnly,
-                    blockYoutubeShorts = runCatching { ShortsMode.valueOf(cp.blockYoutubeShorts) }.getOrDefault(current.blockYoutubeShorts),
-                    wifiSyncCode = cp.wifiSyncCode.ifBlank { current.wifiSyncCode }
+                    blockYoutubeShorts = runCatching { ShortsMode.valueOf(cp.blockYoutubeShorts) }.getOrDefault(current.blockYoutubeShorts)
                 )
             }
         }
