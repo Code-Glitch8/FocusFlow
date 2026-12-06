@@ -433,7 +433,6 @@ fun FocusFlowApp(
                                     onToggleBubble = { b -> viewModel.updateSettings { it.copy(assistantBubbleEnabled = b) } },
                                     onToggleStrictDefault = { s -> viewModel.updateSettings { it.copy(strictDefault = s) } },
                                     onNavigate = viewModel::navigateTo,
-                                    onSyncCloudNow = { viewModel.syncWorkspaceWithCloud(showSuccessToast = true) },
                                     onSignOut = onSignOut
                                 )
                             }
