@@ -200,11 +200,14 @@ public partial class App : Application
         catch (Exception ex)
         {
             var logPath = RecordStartupFailure(ex);
-            MessageBox.Show(
-                $"FocusFlow could not start.\n\n{ex.GetType().Name}: {ex.Message}\n\nA diagnostic log was saved here:\n{logPath}",
-                "FocusFlow startup error",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            if (!IsCiSmokeTest())
+            {
+                MessageBox.Show(
+                    $"FocusFlow could not start.\n\n{ex.GetType().Name}: {ex.Message}\n\nA diagnostic log was saved here:\n{logPath}",
+                    "FocusFlow startup error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
             Shutdown(-1);
         }
     }
@@ -214,16 +217,22 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             var logPath = RecordStartupFailure(args.Exception);
-            MessageBox.Show(
-                $"FocusFlow encountered an unexpected error and will close.\n\n{args.Exception.Message}\n\nLog: {logPath}",
-                "FocusFlow error",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            if (!IsCiSmokeTest())
+            {
+                MessageBox.Show(
+                    $"FocusFlow encountered an unexpected error and will close.\n\n{args.Exception.Message}\n\nLog: {logPath}",
+                    "FocusFlow error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
             args.Handled = true;
             Shutdown(-1);
         };
 
     }
+
+    private static bool IsCiSmokeTest() =>
+        string.Equals(Environment.GetEnvironmentVariable("FOCUSFLOW_CI_SMOKE_TEST"), "1", StringComparison.Ordinal);
 
     private void WriteStartupDiagnostic(string message)
     {
