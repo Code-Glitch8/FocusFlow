@@ -16,9 +16,9 @@ The repository intentionally does not store `app/google-services.json`. The Andr
 
 1. Open the Firebase project above in Firebase Console.
 2. In Project settings, add or verify an Android app with package name `com.aistudio.focusflow.k7m2xp`.
-3. Add the SHA-1 and SHA-256 fingerprints for the debug signing key used for local testing and for the release signing key used for distribution. A mismatch between the installed APK's signing certificate and the registered fingerprints can break Google sign-in.
+3. Create one stable debug keystore for the APKs produced by GitHub Actions (instructions below), and register its SHA-1 and SHA-256 fingerprints on this Firebase Android app. Also register the release signing certificate fingerprints if you distribute a separately signed release APK.
 4. In Firebase Authentication, enable the **Google** provider.
-5. Download the Android `google-services.json` for this exact package name and place it at `app/google-services.json` (not in the repository).
+5. Download the Android `google-services.json` for this exact package name and place it at `app/google-services.json` locally (not in the repository).
 6. Confirm that the file contains a Web application OAuth client. The Google Services Gradle plugin should generate the `default_web_client_id` string from it.
 7. Rebuild, install, and test Google sign-in on a real Android device.
 
@@ -28,11 +28,27 @@ If the sign-in button is disabled and the app displays a Firebase/OAuth setup me
 
 The APK workflow can compile without Firebase credentials, but those APKs are not configured for Google sign-in. To build an APK with Firebase Android configuration in GitHub Actions:
 
-1. Convert the valid `google-services.json` file to a single-line Base64 value locally.
-2. In the GitHub repository, add an Actions secret named `GOOGLE_SERVICES_JSON_BASE64` with that value.
-3. The workflow must decode the secret to `app/google-services.json` before Gradle runs. Do not commit the JSON file or its Base64 contents.
+1. Convert the valid `google-services.json` file to a single-line Base64 value locally and add it as the Actions secret `GOOGLE_SERVICES_JSON_BASE64`.
+2. Generate a stable debug keystore using the commands below, convert it to Base64, and add it as the Actions secret `FOCUSFLOW_DEBUG_KEYSTORE_BASE64`.
+3. The workflow decodes both secrets before Gradle runs, checks the Android package in the Firebase JSON, verifies the keystore alias/password, and prints the signing certificate SHA-1/SHA-256 fingerprints in the workflow log.
+4. Register those exact SHA fingerprints in Firebase Project settings for the Android app, then download a fresh `google-services.json` so its Android OAuth configuration is up to date.
 
-Never put service-account private keys, private OAuth client secrets, signing keys, or passwords in the source repository.
+### Create the stable CI debug keystore on Windows
+
+Run these commands in PowerShell from a private local folder (not inside the Git repository):
+
+```powershell
+keytool -genkeypair -v -keystore .\focusflow-debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FocusFlow Debug,O=FocusFlow,C=IN"
+
+keytool -list -v -keystore .\focusflow-debug.keystore -storepass android -alias androiddebugkey | Select-String -Pattern "SHA1:|SHA256:"
+
+$bytes = [System.IO.File]::ReadAllBytes(".\focusflow-debug.keystore")
+[Convert]::ToBase64String($bytes) | Set-Clipboard
+```
+
+Paste the clipboard value into the GitHub Actions secret `FOCUSFLOW_DEBUG_KEYSTORE_BASE64`. Keep the keystore file and Base64 value private. The CI workflow expects the alias `androiddebugkey` and password `android`; do not change those without updating the Gradle signing configuration and workflow.
+
+When `FOCUSFLOW_DEBUG_KEYSTORE_BASE64` is absent, CI can still build an APK, but it uses a temporary key and Google Sign-In fingerprints will not remain stable between builds.
 
 ## Chrome extension: required OAuth client
 
