@@ -51,6 +51,41 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Configure Firebase Android app (when secret is provided)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path("app/google-services.json").read_text(encoding="utf-8"))
+          packages = {
+              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for client in config.get("client", [])
+          }
+          expected = "com.aistudio.focusflow.k7m2xp"
+          if expected not in packages:
+              raise SystemExit(
+                  f"google-services.json does not configure the expected Android package: {expected}"
+              )
+          oauth_clients = [
+              item.get("client_id")
+              for item in config.get("client", [{}])[0]
+                  .get("oauth_client", [])
+              if item.get("client_type") == 3
+          ]
+          if not oauth_clients:
+              print("WARNING: no Web OAuth client (client_type=3) is present; Google Sign-In will remain unavailable.")
+          else:
+              print("Firebase Android configuration and Web OAuth client found.")
+          PY
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 is not configured. The APK will compile, but Android Firebase authentication is not configured."
+          fi
+
       - name: Prepare environment & debug keystore
         run: |
           if [ ! -f "$GITHUB_WORKSPACE/.env" ] && [ -f "$GITHUB_WORKSPACE/.env.example" ]; then
