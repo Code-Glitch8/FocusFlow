@@ -1,28 +1,35 @@
-import fs from "node:fs";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { access, readdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
-const root = process.cwd();
-const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
-if (manifest.manifest_version !== 3) throw new Error("Manifest V3 is required.");
-for (const file of [
-  "service-worker.js", "sidepanel.js", "blocked.js", "sidepanel.html", "styles.css",
-  "lib/store.js", "lib/auth.js", "lib/firestore.js", "lib/domain.js",
-  "lib/timer.js", "lib/calendar.js", "lib/shield.js", "lib/ai.js", "content/youtube.js"
-]) {
-  if (!fs.existsSync(path.join(root, file))) throw new Error(`Missing extension source: ${file}`);
+const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
+const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
+if (manifest.manifest_version !== 3) throw new Error('Expected a Manifest V3 extension.');
+
+const referencedFiles = [
+  manifest.background?.service_worker,
+  manifest.side_panel?.default_path,
+  ...(manifest.content_scripts || []).flatMap(script => script.js || []),
+  ...Object.values(manifest.icons || {}),
+  ...Object.values(manifest.action?.default_icon || {})
+].filter(Boolean);
+for (const relativePath of new Set(referencedFiles)) {
+  try { await access(join(root, relativePath)); }
+  catch { throw new Error(`Manifest references a missing file: ${relativePath}`); }
 }
-const jsFiles = [];
-function walk(dir) {
-  for (const name of fs.readdirSync(dir)) {
-    const full = path.join(dir, name);
-    if (fs.statSync(full).isDirectory()) walk(full);
-    else if (full.endsWith(".js")) jsFiles.push(full);
+
+const files = [];
+async function walk(dir) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) await walk(path);
+    else if (entry.name.endsWith('.js') || entry.name.endsWith('.mjs')) files.push(path);
   }
 }
-walk(root);
-for (const file of jsFiles) {
-  const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr || `Syntax check failed: ${file}`);
+await walk(root);
+for (const file of files) {
+  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`${file}\n${result.stderr}`);
 }
-console.log(`Manifest V3 valid; ${jsFiles.length} JavaScript files syntax-checked.`);
+console.log(`Manifest V3 valid; ${referencedFiles.length} manifest assets exist; ${files.length} JavaScript files passed syntax checks.`);
