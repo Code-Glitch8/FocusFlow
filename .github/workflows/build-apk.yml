@@ -87,12 +87,22 @@ jobs:
           fi
 
       - name: Prepare environment & debug keystore
+        env:
+          FOCUSFLOW_DEBUG_KEYSTORE_BASE64: ${{ secrets.FOCUSFLOW_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f "$GITHUB_WORKSPACE/.env" ] && [ -f "$GITHUB_WORKSPACE/.env.example" ]; then
             cp "$GITHUB_WORKSPACE/.env.example" "$GITHUB_WORKSPACE/.env"
           fi
-          if [ -s "$GITHUB_WORKSPACE/debug.keystore.base64" ] && base64 -d "$GITHUB_WORKSPACE/debug.keystore.base64" > "$GITHUB_WORKSPACE/debug.keystore" && keytool -list -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-            echo "Decoded debug.keystore from debug.keystore.base64"
+
+          if [ -n "$FOCUSFLOW_DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$FOCUSFLOW_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/debug.keystore"
+            if ! keytool -list -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::error::FOCUSFLOW_DEBUG_KEYSTORE_BASE64 is not a valid FocusFlow debug keystore. Expected alias androiddebugkey and password android."
+              exit 1
+            fi
+            echo "Using the stable debug keystore from GitHub Actions secret."
+          elif [ -s "$GITHUB_WORKSPACE/debug.keystore.base64" ] && base64 -d "$GITHUB_WORKSPACE/debug.keystore.base64" > "$GITHUB_WORKSPACE/debug.keystore" && keytool -list -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            echo "Decoded debug.keystore from the legacy debug.keystore.base64 file."
           else
             rm -f "$GITHUB_WORKSPACE/debug.keystore"
             keytool -genkeypair -v \
@@ -103,8 +113,12 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=FocusFlow Debug,O=FocusFlow,C=IN"
+            echo "::warning::No stable debug keystore configured. This build gets a temporary signing key and its Google Sign-In SHA fingerprints will change on the next build."
           fi
+
+          echo "Debug signing certificate fingerprints (register these in Firebase for this exact Android app):"
+          keytool -list -v -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:'
 
       - name: Run unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
