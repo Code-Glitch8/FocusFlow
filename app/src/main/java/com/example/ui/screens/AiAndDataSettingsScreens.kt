@@ -783,7 +783,7 @@ fun DataSettingsScreen(
                 FocusFlowCard(modifier = Modifier.fillMaxWidth()) {
                     SectionHeader("Google account cloud sync")
                     Text(
-                        "FocusFlow uses the same Google account on Android and Chrome. Your supported study data is stored in your private Firebase workspace and syncs across devices signed in to that account.",
+                        "FocusFlow uses the same Google account across all your Android phones and Chrome extension. Tasks, focus widgets, calendar plans, goals, subjects, presets, and shield settings sync automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -797,7 +797,7 @@ fun DataSettingsScreen(
                         CloudSyncUiState.Loading -> "Checking your Google cloud workspace…"
                         is CloudSyncUiState.Success -> {
                             val summary = cloud.data
-                            "Connected · ${summary.taskCount} tasks · ${summary.sessionCount} sessions · ${summary.eventCount} calendar events · ${summary.goalCount} goals · Last update: ${summary.lastUpdatedLabel}"
+                            "Connected · ${summary.taskCount} tasks · ${summary.widgetCount} widgets · ${summary.sessionCount} sessions · ${summary.eventCount} events · ${summary.goalCount} goals · ${summary.subjectCount} subjects · Updated: ${summary.lastUpdatedLabel}"
                         }
                         is CloudSyncUiState.Error -> "Cloud status unavailable: ${cloud.message.take(180)}"
                     }

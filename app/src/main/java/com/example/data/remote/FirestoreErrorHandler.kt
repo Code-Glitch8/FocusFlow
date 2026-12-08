@@ -29,6 +29,8 @@ data class CloudSyncSummary(
     val sessionCount: Int = 0,
     val eventCount: Int = 0,
     val goalCount: Int = 0,
+    val widgetCount: Int = 0,
+    val subjectCount: Int = 0,
     val lastUpdatedLabel: String = "Synced"
 )
 

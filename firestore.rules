@@ -52,6 +52,8 @@ service cloud.firestore {
              (!('estimatedMinutes' in data) || (data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 600)) &&
              (!('scheduledDateKey' in data) || (data.scheduledDateKey is string && data.scheduledDateKey.size() <= 10)) &&
              (!('carryoverDismissed' in data) || data.carryoverDismissed is bool) &&
+             (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 50)) &&
+             (!('completedAtMs' in data) || (data.completedAtMs is int && data.completedAtMs >= 0)) &&
              data.status in ['PENDING', 'DONE'] &&
              data.origin in ['MANUAL', 'AI_TEXT', 'AI_VOICE'] &&
              isValidTimestamp(data.createdAt) &&
@@ -68,6 +70,9 @@ service cloud.firestore {
              (!('endedAtMs' in data) || (data.endedAtMs is int && data.endedAtMs >= data.startedAtMs)) &&
              data.breakMsCompleted is int && data.breakMsCompleted >= 0 &&
              data.strictMode is bool &&
+             (!('summaryText' in data) || (data.summaryText is string && data.summaryText.size() <= 4000)) &&
+             (!('summaryProvider' in data) || (data.summaryProvider is string && data.summaryProvider.size() <= 120)) &&
+             (!('sessionTasks' in data) || (data.sessionTasks is list && data.sessionTasks.size() <= 50)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -100,6 +105,69 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidDashboardWidget(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.type in ['TIMER', 'OPEN_ENDED', 'SUBJECT', 'PROGRESS', 'QUOTE', 'SMART_PLAN', 'CALENDAR'] &&
+             data.action in ['START_SESSION', 'OPEN_STATISTICS', 'OPEN_AI_SETUP', 'OPEN_CALENDAR'] &&
+             data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 30 &&
+             data.accent is string && data.accent.size() >= 1 && data.accent.size() <= 30 &&
+             data.size in ['SMALL', 'LARGE'] &&
+             data.mode in ['TIMED', 'OPEN_ENDED'] &&
+             (!('durationMinutes' in data) || (data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 720)) &&
+             data.strictMode is bool &&
+             (!('subjectName' in data) || (data.subjectName is string && data.subjectName.size() <= 80)) &&
+             data.progressRange in ['DAYS', 'WEEKS', 'MONTH'] &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             (!('enabled' in data) || data.enabled is bool) &&
+             (!('presetTasks' in data) || (data.presetTasks is list && data.presetTasks.size() <= 30)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubject(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.builtIn is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChapter(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.subjectLocalId is int && data.subjectLocalId >= 1 &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             (!('confidence' in data) || (data.confidence is int && data.confidence >= 1 && data.confidence <= 5)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPreset(data) {
+      return data.localId is int && data.localId >= 1 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.mode in ['TIMED', 'OPEN_ENDED'] &&
+             (!('plannedDurationMinutes' in data) || (data.plannedDurationMinutes is int && data.plannedDurationMinutes >= 1 && data.plannedDurationMinutes <= 720)) &&
+             data.strictMode is bool &&
+             (!('subjectNames' in data) || (data.subjectNames is list && data.subjectNames.size() <= 30)) &&
+             (!('tasks' in data) || (data.tasks is list && data.tasks.size() <= 50)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShieldRule(data) {
+      return data.identifier is string && data.identifier.size() >= 1 && data.identifier.size() <= 200 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+             data.category in ['SOCIAL', 'ENTERTAINMENT', 'GAME', 'CUSTOM'] &&
+             data.ruleType in ['BLOCKED', 'ALLOWED'] &&
+             data.blockedDuringBreak is bool &&
+             (!('platform' in data) || data.platform in ['ANDROID', 'CHROME', 'ALL']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidPreferences(data) {
       return data.themeMode in ['DARK', 'LIGHT', 'SYSTEM'] &&
              data.strictDefault is bool &&
@@ -107,6 +175,17 @@ service cloud.firestore {
              data.autoSummaryEnabled is bool &&
              data.voiceOfflineOnly is bool &&
              data.blockYoutubeShorts in ['OFF', 'DURING_SESSIONS', 'ALWAYS'] &&
+             (!('blockYoutubeApp' in data) || data.blockYoutubeApp is bool) &&
+             (!('blockYoutubeAppDuringBreaks' in data) || data.blockYoutubeAppDuringBreaks is bool) &&
+             (!('skipYoutubeHomeFeed' in data) || data.skipYoutubeHomeFeed is bool) &&
+             (!('blockAllExceptAllowed' in data) || data.blockAllExceptAllowed is bool) &&
+             (!('autoLaunchSnapGpt' in data) || data.autoLaunchSnapGpt is bool) &&
+             (!('snapGptPackage' in data) || (data.snapGptPackage is string && data.snapGptPackage.size() <= 160)) &&
+             (!('earnedBreaksEnabled' in data) || data.earnedBreaksEnabled is bool) &&
+             (!('tasksForShortBreak' in data) || (data.tasksForShortBreak is int && data.tasksForShortBreak >= 1 && data.tasksForShortBreak <= 20)) &&
+             (!('shortBreakMinutes' in data) || (data.shortBreakMinutes is int && data.shortBreakMinutes >= 1 && data.shortBreakMinutes <= 60)) &&
+             (!('tasksForLongBreak' in data) || (data.tasksForLongBreak is int && data.tasksForLongBreak >= 1 && data.tasksForLongBreak <= 30)) &&
+             (!('longBreakMinutes' in data) || (data.longBreakMinutes is int && data.longBreakMinutes >= 1 && data.longBreakMinutes <= 90)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -128,7 +207,6 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         // Action: Update profile details or record sync timestamp
                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'lastSyncedAt', 'updatedAt'])
                        );
 
@@ -142,7 +220,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(taskId) &&
                          incoming().keys().hasAll(['localId', 'title', 'subjectName', 'status', 'origin', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['localId', 'title', 'subjectName', 'estimatedMinutes', 'scheduledDateKey', 'carryoverDismissed', 'status', 'origin', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'title', 'subjectName', 'estimatedMinutes', 'scheduledDateKey', 'carryoverDismissed', 'subtasks', 'completedAtMs', 'status', 'origin', 'createdAt', 'updatedAt']) &&
                          isValidStudyTask(incoming());
 
         allow update: if isOwner(userId) &&
@@ -150,12 +228,9 @@ service cloud.firestore {
                          isValidStudyTask(incoming()) &&
                          incoming().localId == existing().localId &&
                          incoming().createdAt == existing().createdAt && (
-                           // Action: Toggle completion status
-                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-                           // Action: Dismiss carryover warning
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAtMs', 'updatedAt']) ||
                            incoming().diff(existing()).affectedKeys().hasOnly(['carryoverDismissed', 'updatedAt']) ||
-                           // Action: Edit task details, optional duration, or full sync
-                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subjectName', 'estimatedMinutes', 'scheduledDateKey', 'carryoverDismissed', 'status', 'origin', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subjectName', 'estimatedMinutes', 'scheduledDateKey', 'carryoverDismissed', 'subtasks', 'completedAtMs', 'status', 'origin', 'updatedAt'])
                          );
 
         allow delete: if isOwner(userId) && isValidId(taskId);
@@ -169,7 +244,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(sessionId) &&
                          incoming().keys().hasAll(['localId', 'label', 'mode', 'status', 'startedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'summaryText', 'summaryProvider', 'sessionTasks', 'createdAt', 'updatedAt']) &&
                          isValidFocusSession(incoming());
 
         allow update: if isOwner(userId) &&
@@ -180,10 +255,8 @@ service cloud.firestore {
                          incoming().startedAtMs == existing().startedAtMs &&
                          // Terminal status locking: once COMPLETED or ABANDONED, status cannot transition back to ACTIVE
                          (existing().status == 'ACTIVE' || incoming().status == existing().status) && (
-                           // Action: Complete or update active timer session
-                           (existing().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'mode', 'status', 'plannedDurationMinutes', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'updatedAt'])) ||
-                           // Action: Edit summary details on finished session without changing status
-                           (existing().status in ['COMPLETED', 'ABANDONED'] && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'plannedDurationMinutes', 'breakMsCompleted', 'updatedAt']))
+                           (existing().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'mode', 'status', 'plannedDurationMinutes', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'summaryText', 'summaryProvider', 'sessionTasks', 'updatedAt'])) ||
+                           (existing().status in ['COMPLETED', 'ABANDONED'] && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'plannedDurationMinutes', 'breakMsCompleted', 'summaryText', 'summaryProvider', 'sessionTasks', 'updatedAt']))
                          );
 
         allow delete: if isOwner(userId) && isValidId(sessionId);
@@ -205,9 +278,7 @@ service cloud.firestore {
                          isValidCalendarEvent(incoming()) &&
                          incoming().localId == existing().localId &&
                          incoming().createdAt == existing().createdAt && (
-                           // Action: Reschedule or update status
                            incoming().diff(existing()).affectedKeys().hasOnly(['startDateTime', 'endDateTime', 'durationMinutes', 'status', 'updatedAt']) ||
-                           // Action: Edit calendar event fields
                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'eventType', 'startDateTime', 'endDateTime', 'durationMinutes', 'status', 'updatedAt'])
                          );
 
@@ -231,13 +302,122 @@ service cloud.firestore {
                          incoming().localId == existing().localId &&
                          incoming().createdAt == existing().createdAt &&
                          (existing().status == 'ACTIVE' || incoming().status == existing().status) && (
-                           // Action: Progress increment or status update
                            incoming().diff(existing()).affectedKeys().hasOnly(['completedTarget', 'status', 'updatedAt']) ||
-                           // Action: Full goal sync
                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'totalTarget', 'completedTarget', 'unit', 'startDate', 'endDate', 'dailyTarget', 'estimatedTotalMinutes', 'status', 'updatedAt'])
                          );
 
         allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // Subcollection: dashboardWidgets
+      match /dashboardWidgets/{widgetId} {
+        allow get: if isOwner(userId) && isValidId(widgetId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(widgetId) &&
+                         incoming().keys().hasAll(['localId', 'title', 'type', 'action', 'icon', 'accent', 'size', 'mode', 'strictMode', 'progressRange', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'title', 'type', 'action', 'icon', 'accent', 'size', 'mode', 'durationMinutes', 'strictMode', 'subjectName', 'progressRange', 'sortOrder', 'enabled', 'presetTasks', 'createdAt', 'updatedAt']) &&
+                         isValidDashboardWidget(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(widgetId) &&
+                         isValidDashboardWidget(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'action', 'icon', 'accent', 'size', 'mode', 'durationMinutes', 'strictMode', 'subjectName', 'progressRange', 'sortOrder', 'enabled', 'presetTasks', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(widgetId);
+      }
+
+      // Subcollection: subjects
+      match /subjects/{subjectId} {
+        allow get: if isOwner(userId) && isValidId(subjectId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(subjectId) &&
+                         incoming().keys().hasAll(['localId', 'name', 'builtIn', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'name', 'builtIn', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         isValidSubject(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(subjectId) &&
+                         isValidSubject(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().builtIn == existing().builtIn &&
+                         incoming().createdAt == existing().createdAt && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sortOrder', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(subjectId);
+      }
+
+      // Subcollection: chapters
+      match /chapters/{chapterId} {
+        allow get: if isOwner(userId) && isValidId(chapterId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(chapterId) &&
+                         incoming().keys().hasAll(['localId', 'subjectLocalId', 'subjectName', 'name', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'subjectLocalId', 'subjectName', 'name', 'sortOrder', 'confidence', 'createdAt', 'updatedAt']) &&
+                         isValidChapter(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(chapterId) &&
+                         isValidChapter(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['subjectLocalId', 'subjectName', 'name', 'sortOrder', 'confidence', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(chapterId);
+      }
+
+      // Subcollection: presets
+      match /presets/{presetId} {
+        allow get: if isOwner(userId) && isValidId(presetId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(presetId) &&
+                         incoming().keys().hasAll(['localId', 'name', 'mode', 'strictMode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'name', 'mode', 'plannedDurationMinutes', 'strictMode', 'subjectNames', 'tasks', 'createdAt', 'updatedAt']) &&
+                         isValidPreset(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(presetId) &&
+                         isValidPreset(incoming()) &&
+                         incoming().localId == existing().localId &&
+                         incoming().createdAt == existing().createdAt && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mode', 'plannedDurationMinutes', 'strictMode', 'subjectNames', 'tasks', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(presetId);
+      }
+
+      // Subcollection: shieldRules
+      match /shieldRules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().keys().hasAll(['identifier', 'label', 'category', 'ruleType', 'blockedDuringBreak', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['identifier', 'label', 'category', 'ruleType', 'blockedDuringBreak', 'platform', 'createdAt', 'updatedAt']) &&
+                         isValidShieldRule(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidShieldRule(incoming()) &&
+                         incoming().identifier == existing().identifier &&
+                         incoming().createdAt == existing().createdAt && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['label', 'category', 'ruleType', 'blockedDuringBreak', 'platform', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(ruleId);
       }
 
       // Subcollection: preferences
@@ -248,15 +428,14 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(prefId) &&
                          incoming().keys().hasAll(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'blockYoutubeApp', 'blockYoutubeAppDuringBreaks', 'skipYoutubeHomeFeed', 'blockAllExceptAllowed', 'autoLaunchSnapGpt', 'snapGptPackage', 'earnedBreaksEnabled', 'tasksForShortBreak', 'shortBreakMinutes', 'tasksForLongBreak', 'longBreakMinutes', 'createdAt', 'updatedAt']) &&
                          isValidPreferences(incoming());
 
         allow update: if isOwner(userId) &&
                          isValidId(prefId) &&
                          isValidPreferences(incoming()) &&
                          incoming().createdAt == existing().createdAt && (
-                           // Action: Update workspace preference flags
-                           incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'blockYoutubeApp', 'blockYoutubeAppDuringBreaks', 'skipYoutubeHomeFeed', 'blockAllExceptAllowed', 'autoLaunchSnapGpt', 'snapGptPackage', 'earnedBreaksEnabled', 'tasksForShortBreak', 'shortBreakMinutes', 'tasksForLongBreak', 'longBreakMinutes', 'updatedAt'])
                          );
 
         allow delete: if isOwner(userId) && isValidId(prefId);

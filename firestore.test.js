@@ -47,6 +47,11 @@ test("Unauthenticated users cannot read or write any FocusFlow collections", asy
 
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("studyTasks").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("dashboardWidgets").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("subjects").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("chapters").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("presets").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("shieldRules").get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -62,7 +67,6 @@ test("User profile enforces owner isolation, timestamp upper bound, and rejects 
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = ts(5000);
 
-  // Valid create
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -73,7 +77,6 @@ test("User profile enforces owner isolation, timestamp upper bound, and rejects 
     })
   );
 
-  // Valid partial update
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       displayName: "Alice K.",
@@ -82,14 +85,12 @@ test("User profile enforces owner isolation, timestamp upper bound, and rejects 
     })
   );
 
-  // Reject future timestamp (> request.time)
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       updatedAt: new Date(Date.now() + 60000),
     })
   );
 
-  // Reject immutable createdAt modification
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       createdAt: ts(100),
@@ -97,7 +98,6 @@ test("User profile enforces owner isolation, timestamp upper bound, and rejects 
     })
   );
 
-  // Reject shadow/ghost field injection or @DocumentId 'id' field
   await assertFails(
     aliceDb.collection("users").doc("extra_profile").set({
       id: "extra_profile",
@@ -114,7 +114,6 @@ test("User profile enforces owner isolation, timestamp upper bound, and rejects 
     })
   );
 
-  // Cross-user isolation: Bob cannot read or overwrite Alice's profile
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
@@ -124,17 +123,15 @@ test("User profile enforces owner isolation, timestamp upper bound, and rejects 
   );
 });
 
-test("StudyTasks subcollection validates Kotlin payload shape, partial status updates, and cross-user isolation", async () => {
+test("StudyTasks subcollection validates Kotlin payload shape, subtasks, partial updates, and cross-user isolation", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = ts(5000);
 
-  // Empty list succeeds for owner (does not reference existing() in allow list)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").get()
   );
 
-  // Create mirrored Kotlin CloudStudyTask payload (timed daily task)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_1").set({
       localId: 1,
@@ -143,6 +140,7 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
       estimatedMinutes: 45,
       scheduledDateKey: "2026-12-04",
       carryoverDismissed: false,
+      subtasks: [{ title: "Formula revision", done: false, sortOrder: 0 }],
       status: "PENDING",
       origin: "MANUAL",
       createdAt: created,
@@ -150,7 +148,6 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
     })
   );
 
-  // Create untimed daily To-Do (no estimatedMinutes key)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_untimed").set({
       localId: 2,
@@ -165,7 +162,6 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
     })
   );
 
-  // Dismiss carryover ("You left this out")
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_untimed").update({
       carryoverDismissed: true,
@@ -173,7 +169,6 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
     })
   );
 
-  // Add optional duration to untimed task + mark done on timed task
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_untimed").update({
       title: "Pack lab manual",
@@ -189,11 +184,11 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_1").update({
       status: "DONE",
+      completedAtMs: Date.now() - 100,
       updatedAt: ts(150),
     })
   );
 
-  // Reject explicit null estimatedMinutes (Kotlin uses FieldValue.delete() or omits null keys)
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_1").update({
       estimatedMinutes: null,
@@ -201,7 +196,6 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
     })
   );
 
-  // Reject invalid enum, out-of-range duration, or @DocumentId 'id'
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_bad").set({
       id: "task_bad",
@@ -228,12 +222,11 @@ test("StudyTasks subcollection validates Kotlin payload shape, partial status up
     })
   );
 
-  // Cross-user read/list/delete fails
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyTasks").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("studyTasks").doc("task_1").delete());
 });
 
-test("FocusSessions enforce lifecycle transition lock and valid fields", async () => {
+test("FocusSessions enforce lifecycle transition lock, summary fields, and valid fields", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = ts(5000);
   const startedAtMs = Date.now() - 1800000;
@@ -248,22 +241,23 @@ test("FocusSessions enforce lifecycle transition lock and valid fields", async (
       startedAtMs,
       breakMsCompleted: 0,
       strictMode: true,
+      sessionTasks: [{ title: "Solve 20 PYQs", estimatedMinutes: 45, completed: false }],
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Transition ACTIVE -> COMPLETED
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("focusSessions").doc("session_1").update({
       status: "COMPLETED",
       endedAtMs: Date.now() - 1000,
       breakMsCompleted: 300000,
+      summaryText: "Strong focus session on electrostatics.",
+      summaryProvider: "FreeLLMAPI",
       updatedAt: ts(300),
     })
   );
 
-  // Terminal state lock: COMPLETED cannot revert to ACTIVE
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("focusSessions").doc("session_1").update({
       status: "ACTIVE",
@@ -271,13 +265,144 @@ test("FocusSessions enforce lifecycle transition lock and valid fields", async (
     })
   );
 
-  // Editing summary label on COMPLETED session succeeds without mutating status
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("focusSessions").doc("session_1").update({
       label: "Physics Electrostatics Review",
+      summaryText: "Updated reflection text.",
       updatedAt: ts(50),
     })
   );
+});
+
+test("DashboardWidgets, Subjects, Chapters, Presets, and ShieldRules enforce validation & ownership", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = ts(5000);
+
+  // Dashboard Widget with presetTasks
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dashboardWidgets").doc("widget_1").set({
+      localId: 1,
+      title: "Focus 25",
+      type: "TIMER",
+      action: "START_SESSION",
+      icon: "TIMER",
+      accent: "INDIGO",
+      size: "SMALL",
+      mode: "TIMED",
+      durationMinutes: 25,
+      strictMode: true,
+      subjectName: "Physics",
+      progressRange: "DAYS",
+      sortOrder: 0,
+      enabled: true,
+      presetTasks: [{ title: "Warmup 10 PYQs", estimatedMinutes: 20 }],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dashboardWidgets").doc("widget_1").update({
+      title: "Deep Focus 45",
+      durationMinutes: 45,
+      sortOrder: 1,
+      updatedAt: ts(100),
+    })
+  );
+
+  // Invalid widget enum rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dashboardWidgets").doc("widget_bad").set({
+      localId: 9,
+      title: "Invalid",
+      type: "UNKNOWN_TYPE",
+      action: "START_SESSION",
+      icon: "TIMER",
+      accent: "INDIGO",
+      size: "SMALL",
+      mode: "TIMED",
+      strictMode: true,
+      progressRange: "DAYS",
+      sortOrder: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Subject & Chapter
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("subjects").doc("subject_1").set({
+      localId: 1,
+      name: "Physics",
+      builtIn: true,
+      sortOrder: 1,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("chapters").doc("chapter_1").set({
+      localId: 1,
+      subjectLocalId: 1,
+      subjectName: "Physics",
+      name: "Thermodynamics",
+      sortOrder: 0,
+      confidence: 4,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // BuiltIn flag cannot be forged after create
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("subjects").doc("subject_1").update({
+      builtIn: false,
+      updatedAt: ts(100),
+    })
+  );
+
+  // Out-of-range confidence fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("chapters").doc("chapter_1").update({
+      confidence: 8,
+      updatedAt: ts(100),
+    })
+  );
+
+  // Preset & ShieldRule
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("presets").doc("preset_1").set({
+      localId: 1,
+      name: "Morning JEE Block",
+      mode: "TIMED",
+      plannedDurationMinutes: 60,
+      strictMode: true,
+      subjectNames: ["Physics", "Mathematics"],
+      tasks: [{ title: "Solve 25 questions", estimatedMinutes: 45 }],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("shieldRules").doc("b_instagram_com").set({
+      identifier: "instagram.com",
+      label: "Instagram",
+      category: "SOCIAL",
+      ruleType: "BLOCKED",
+      blockedDuringBreak: true,
+      platform: "CHROME",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Cross-user reads denied on all new collections
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("dashboardWidgets").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("subjects").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("chapters").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("presets").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("shieldRules").get());
 });
 
 test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and ownership", async () => {
@@ -286,7 +411,6 @@ test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and owne
   const created = ts(5000);
   const start = Date.now();
 
-  // CalendarEvent create & reschedule
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("calendarEvents").doc("event_1").set({
       localId: 1,
@@ -310,7 +434,6 @@ test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and owne
     })
   );
 
-  // StudyGoal create & progress update
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("studyGoals").doc("goal_1").set({
       localId: 1,
@@ -328,7 +451,6 @@ test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and owne
     })
   );
 
-  // Preferences create & update
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("preferences").doc("workspace").set({
       themeMode: "DARK",
@@ -337,6 +459,12 @@ test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and owne
       autoSummaryEnabled: true,
       voiceOfflineOnly: false,
       blockYoutubeShorts: "DURING_SESSIONS",
+      earnedBreaksEnabled: true,
+      tasksForShortBreak: 1,
+      shortBreakMinutes: 5,
+      tasksForLongBreak: 3,
+      longBreakMinutes: 15,
+      skipYoutubeHomeFeed: true,
       createdAt: created,
       updatedAt: created,
     })
@@ -345,11 +473,11 @@ test("CalendarEvents, StudyGoals, and Preferences enforce schema bounds and owne
     aliceDb.collection("users").doc(ALICE_UID).collection("preferences").doc("workspace").update({
       themeMode: "LIGHT",
       strictDefault: false,
+      shortBreakMinutes: 7,
       updatedAt: ts(100),
     })
   );
 
-  // Cross-user isolation on calendarEvents & preferences
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("calendarEvents").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("preferences").doc("workspace").get());
 });

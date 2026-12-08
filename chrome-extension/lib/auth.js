@@ -1,4 +1,4 @@
-import { CONFIG, isConfigured } from "./config.js";
+import { CONFIG, isFirebaseConfigured, isOAuthConfigured } from "./config.js";
 import { AUTH_KEY } from "./store.js";
 
 const AUTH_ENDPOINT = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp";
@@ -8,6 +8,18 @@ function authError(payload, fallback) {
   const message = payload?.error?.message || fallback;
   const safe = String(message).replace(/\s+/g, " ").slice(0, 240);
   return new Error(safe);
+}
+
+export function ensureGoogleSignInReady() {
+  if (!isFirebaseConfigured()) {
+    throw new Error("Firebase project ID or Web API key is missing in lib/config.js.");
+  }
+  if (!isOAuthConfigured()) {
+    const extId = typeof chrome !== "undefined" && chrome.runtime?.id ? chrome.runtime.id : "<your-extension-id>";
+    throw new Error(
+      `Add your Chrome Extension OAuth client ID in manifest.json (oauth2.client_id) for extension ID "${extId}".`
+    );
+  }
 }
 
 export async function getAuthState() {
@@ -23,16 +35,18 @@ export async function getAuthState() {
 }
 
 export async function signInWithGoogle() {
-  if (!isConfigured()) throw new Error("Add your Firebase Web API key and project ID in lib/config.js before signing in.");
+  ensureGoogleSignInReady();
   let result;
   try {
     result = await chrome.identity.getAuthToken({ interactive: true });
   } catch (error) {
     const detail = String(error?.message || error || "").replace(/\s+/g, " ").slice(0, 180);
-    throw new Error(detail || "Google sign-in failed. Check the Chrome OAuth client ID and that this Chrome profile is signed in to the intended Google account.");
+    throw new Error(detail || "Google sign-in failed. Check the Chrome OAuth client ID and verify Chrome is signed in to your Google account.");
   }
   const accessToken = result?.token;
-  if (!accessToken) throw new Error("Google did not return an access token. Check that Chrome is signed in to the intended Google account and that the extension OAuth client is configured.");
+  if (!accessToken) {
+    throw new Error("Google did not return an access token. Ensure this Chrome profile is signed in to your Google account.");
+  }
 
   const response = await fetch(`${AUTH_ENDPOINT}?key=${encodeURIComponent(CONFIG.firebaseApiKey)}`, {
     method: "POST",
@@ -45,7 +59,9 @@ export async function signInWithGoogle() {
     })
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !payload.idToken || !payload.localId) throw authError(payload, "Google sign-in could not be exchanged for a FocusFlow session.");
+  if (!response.ok || !payload.idToken || !payload.localId) {
+    throw authError(payload, "Google sign-in could not be exchanged for a FocusFlow session.");
+  }
   const record = {
     idToken: payload.idToken,
     refreshToken: payload.refreshToken,
@@ -60,7 +76,7 @@ export async function signInWithGoogle() {
 }
 
 export async function getFirebaseIdToken({ forceRefresh = false } = {}) {
-  if (!isConfigured()) throw new Error("Firebase project configuration is missing.");
+  if (!isFirebaseConfigured()) throw new Error("Firebase project configuration is missing.");
   const stored = (await chrome.storage.local.get(AUTH_KEY))[AUTH_KEY];
   if (!stored?.refreshToken) throw new Error("Sign in with Google first.");
   if (!forceRefresh && stored.idToken && stored.expiresAt > Date.now() + 30_000) return stored.idToken;
@@ -88,8 +104,5 @@ export async function getFirebaseIdToken({ forceRefresh = false } = {}) {
 
 export async function signOut() {
   await chrome.storage.local.remove(AUTH_KEY);
-  // Clear Chrome's cached Google OAuth grant so the next sign-in can choose an account again.
   await chrome.identity.clearAllCachedAuthTokens().catch(() => {});
-  // Firebase Auth is the identity bridge for the existing Android Firestore UID.
-  // Google remains the only sign-in choice shown by FocusFlow.
 }

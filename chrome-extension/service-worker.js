@@ -3,7 +3,7 @@ import { computeSession } from "./lib/domain.js";
 import { finishSession, endBreak } from "./lib/timer.js";
 import { isWebsiteBlocked } from "./lib/shield.js";
 import { syncShieldState } from "./lib/shield.js";
-import { generateSessionSummary } from "./lib/ai.js";
+import { generateSessionSummaryWithMeta } from "./lib/ai.js";
 
 const SESSION_ALARM = "focusflow-session-deadline";
 const BREAK_ALARM = "focusflow-break-deadline";
@@ -41,11 +41,13 @@ async function restoreAlarms() {
     await finishSession(workspace, session, "COMPLETED");
     if (workspace.settings.autoSummaryEnabled !== false) {
       try {
-        session.summary = await generateSessionSummary(
+        const res = await generateSessionSummaryWithMeta(
           session,
           workspace.sessionTasks.filter(task => task.sessionId === session.id),
           workspace.aiProviders.find(provider => provider.id === workspace.activeProviderId) || workspace.aiProviders[0] || null
         );
+        session.summary = res.text;
+        session.summaryProvider = res.providerUsed;
         await saveWorkspace(workspace);
       } catch { /* A summary provider must never prevent the timer from completing. */ }
     }
@@ -107,11 +109,13 @@ chrome.alarms.onAlarm.addListener(async alarm => {
       await finishSession(workspace, session, "COMPLETED");
       if (workspace.settings.autoSummaryEnabled !== false) {
         try {
-          session.summary = await generateSessionSummary(
+          const res = await generateSessionSummaryWithMeta(
             session,
             workspace.sessionTasks.filter(task => task.sessionId === session.id),
             workspace.aiProviders.find(provider => provider.id === workspace.activeProviderId) || workspace.aiProviders[0] || null
           );
+          session.summary = res.text;
+          session.summaryProvider = res.providerUsed;
           await saveWorkspace(workspace);
         } catch { /* Keep the completed session even if a provider is unavailable. */ }
       }

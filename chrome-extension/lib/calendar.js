@@ -10,26 +10,33 @@ const DATED = {
 };
 
 export function indianHoliday(key) {
-  const [, , month, day] = key.match(/^(\d{4})-(\d{2})-(\d{2})$/) || [];
+  const [, , month, day] = String(key || "").match(/^(\d{4})-(\d{2})-(\d{2})$/) || [];
   if (!month) return null;
   return DATED[key] || FIXED[`${month}-${day}`] || null;
 }
 
 export function dateFromKey(key) {
-  const [y,m,d] = key.split("-").map(Number);
+  const [y, m, d] = key.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d, 6, 30, 0, 0)); // noon Asia/Kolkata
 }
 
 export function dateAtTime(key, hour = 9, minute = 0) {
   const [year, month, day] = key.split("-").map(Number);
-  // Convert a wall-clock time in Asia/Kolkata to its UTC epoch representation.
   return new Date(Date.UTC(year, month - 1, day, hour, minute) - 330 * 60000);
 }
 
 export function dateKey(date) {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date);
   const values = Object.fromEntries(parts.map(p => [p.type, p.value]));
   return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function addDaysKey(key, delta) {
+  const d = dateFromKey(key);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return dateKey(d);
 }
 
 export function buildMonth(date = new Date(), timeZone = "Asia/Kolkata") {
@@ -47,62 +54,157 @@ export function buildMonth(date = new Date(), timeZone = "Asia/Kolkata") {
   });
 }
 
-export function suggestedSchoolPwEvents(key) {
+export function suggestedSchoolPwEvents(key, existingEvents = []) {
+  const holidayEvent = existingEvents.some(e => e.eventType === "HOLIDAY" && dateKey(new Date(e.startDateTime)) === key);
+  if (holidayEvent) return [];
   const date = dateFromKey(key);
   const weekday = date.getUTCDay(); // 0 Sunday in Asia/Kolkata noon representation
   const holiday = indianHoliday(key);
   if (weekday === 0 || holiday) return [];
   const result = [];
   if (weekday >= 1 && weekday <= 5) {
-    result.push({ id: `school_${key}`, title: "School", eventType: "SCHOOL_CLASS", startDateTime: date.getTime() + (7*60 - 12*60)*60000, endDateTime: date.getTime() + (15*60 - 12*60)*60000, durationMinutes: 480, generated: true });
+    result.push({
+      id: `school_${key}`,
+      title: "School",
+      eventType: "SCHOOL_CLASS",
+      startDateTime: dateAtTime(key, 7, 0).getTime(),
+      endDateTime: dateAtTime(key, 15, 0).getTime(),
+      durationMinutes: 480,
+      generated: true
+    });
   }
   if (weekday >= 1 && weekday <= 6) {
-    result.push({ id: `pw_${key}`, title: "PW Live Class", eventType: "PW_CLASS", startDateTime: date.getTime() + 4*3600000, endDateTime: date.getTime() + 8*3600000 + 30*60000, durationMinutes: 270, generated: true });
+    result.push({
+      id: `pw_${key}`,
+      title: "PW Live Class",
+      eventType: "PW_CLASS",
+      startDateTime: dateAtTime(key, 16, 0).getTime(),
+      endDateTime: dateAtTime(key, 20, 30).getTime(),
+      durationMinutes: 270,
+      generated: true
+    });
   }
   return result;
 }
 
-export function distributeGoal(goal, startDate, daysOff = []) {
+/**
+ * Returns true if the requested slot [startMs, endMs] violates Android's scheduling buffers:
+ * - School/PW classes have a 60-minute buffer around classes; specifically PW ends at 20:30 with a
+ *   45-minute rest buffer (earliest post-PW start = 21:15).
+ * - Avoids overlapping any personal event on that day as well.
+ */
+export function isSlotConflict(key, startMs, endMs, existingEvents = []) {
+  const classEvents = existingEvents.filter(e =>
+    dateKey(new Date(e.startDateTime)) === key && (e.eventType === "SCHOOL_CLASS" || e.eventType === "PW_CLASS")
+  );
+  const classes = classEvents.length ? classEvents : suggestedSchoolPwEvents(key, existingEvents);
+
+  for (const cls of classes) {
+    const preBuffer = 60 * 60000;
+    const postBuffer = cls.eventType === "PW_CLASS" ? 45 * 60000 : 60 * 60000;
+    if (startMs < cls.endDateTime + postBuffer && endMs > cls.startDateTime - preBuffer) {
+      return true;
+    }
+  }
+  for (const ev of existingEvents) {
+    if (dateKey(new Date(ev.startDateTime)) !== key || ev.eventType === "HOLIDAY") continue;
+    if (startMs < ev.endDateTime && endMs > ev.startDateTime) return true;
+  }
+  return false;
+}
+
+export function findFreeStudySlot(key, durationMinutes = 45, existingEvents = []) {
+  // Prefer after PW 45-min rest buffer (21:15), then mornings/afternoons if that date has no school/PW.
+  const classes = suggestedSchoolPwEvents(key, existingEvents);
+  const candidateStarts = classes.length
+    ? [[21, 15], [22, 0], [5, 0]]
+    : [[10, 0], [11, 30], [15, 0], [17, 0], [21, 15]];
+  for (const [hour, minute] of candidateStarts) {
+    const start = dateAtTime(key, hour, minute).getTime();
+    const end = start + durationMinutes * 60000;
+    if (!isSlotConflict(key, start, end, existingEvents)) {
+      return { start, end };
+    }
+  }
+  const fallbackStart = dateAtTime(key, 21, 15).getTime();
+  return { start: fallbackStart, end: fallbackStart + durationMinutes * 60000 };
+}
+
+export function distributeGoal(goal, startDate, daysOff = [], existingEvents = []) {
   const off = new Set(daysOff);
+  const holidayDates = new Set(
+    existingEvents.filter(e => e.eventType === "HOLIDAY").map(e => dateKey(new Date(e.startDateTime)))
+  );
   const candidates = [];
   const cursor = dateFromKey(startDate);
   while (candidates.length < 90 && candidates.length + off.size < 120) {
     const key = dateKey(cursor);
-    if (!off.has(key) && cursor.getUTCDay() !== 0 && !indianHoliday(key)) candidates.push(key);
+    if (!off.has(key) && !holidayDates.has(key) && cursor.getUTCDay() !== 0 && !indianHoliday(key)) {
+      candidates.push(key);
+    }
     cursor.setUTCDate(cursor.getUTCDate() + 1);
-    if (cursor.getTime() > dateFromKey(startDate).getTime() + 370*86400000) break;
+    if (cursor.getTime() > dateFromKey(startDate).getTime() + 370 * 86400000) break;
   }
-  const daily = Math.max(1, Number(goal.dailyTarget || Math.ceil(Number(goal.totalTarget || 1) / Math.max(1,candidates.length))));
+  const daily = Math.max(1, Number(goal.dailyTarget || Math.ceil(Number(goal.totalTarget || 1) / Math.max(1, candidates.length))));
   let remaining = Math.max(0, Number(goal.totalTarget || 1) - Number(goal.completedTarget || 0));
   const plan = [];
   for (const key of candidates) {
     if (remaining <= 0) break;
     const count = Math.min(daily, remaining);
     remaining -= count;
-    // Android's PW timetable runs until 8:30 PM with a 45-minute rest buffer.
-    // Place generated personal study blocks after that buffer rather than over a class.
-    const start = dateAtTime(key, 21, 30).getTime();
-    plan.push({ id: makeId("event"), title: `${goal.title}: ${count} ${goal.unit || "questions"}`, eventType: "STUDY", startDateTime: start, endDateTime: start + 45*60000, durationMinutes: 45, status: "PENDING", goalId: goal.id });
+    // PW classes finish at 20:30 followed by a 45-minute rest buffer (earliest slot = 21:15 IST).
+    const slot = findFreeStudySlot(key, 45, [...existingEvents, ...plan]);
+    plan.push({
+      id: makeId("event"),
+      title: `${goal.title}: ${count} ${goal.unit || "questions"}`,
+      eventType: "STUDY",
+      startDateTime: slot.start,
+      endDateTime: slot.end,
+      durationMinutes: 45,
+      status: "PENDING",
+      description: "",
+      goalId: goal.id
+    });
   }
   return plan;
 }
 
-export function parsePlanInstructions(text) {
-  const offDays = [];
+export function parsePlanInstructions(text, timeZone = "Asia/Kolkata") {
+  const raw = String(text || "");
+  const offDays = new Set();
   const offDayNames = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
-  const isOff = /\b(?:off|holiday|day off|no class|rest day)\b/i.test(text);
+  const today = todayKey(timeZone);
+  const isOff = /\b(?:off|holiday|day off|no class|rest day|free day)\b/i.test(raw);
   if (isOff) {
-    const weekdayMatch = text.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+    if (/\btoday\b/i.test(raw)) offDays.add(today);
+    if (/\btomorrow\b/i.test(raw)) offDays.add(addDaysKey(today, 1));
+    const weekdayMatch = raw.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
     if (weekdayMatch) {
       const target = offDayNames[weekdayMatch[1].toLowerCase()];
-      const start = dateFromKey(todayKey("Asia/Kolkata"));
+      const start = dateFromKey(today);
       for (let i = 0; i < 14; i++) {
         const d = new Date(start);
         d.setUTCDate(start.getUTCDate() + i);
-        if (d.getUTCDay() === target) offDays.push(dateKey(d));
+        if (d.getUTCDay() === target) offDays.add(dateKey(d));
+      }
+    }
+    const ordinalMatch = raw.match(/\bon\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i);
+    if (ordinalMatch) {
+      const targetDay = Number(ordinalMatch[1]);
+      if (targetDay >= 1 && targetDay <= 31) {
+        const [y, m, dNow] = today.split("-").map(Number);
+        const targetMonth = targetDay < dNow ? m + 1 : m;
+        const year = targetMonth > 12 ? y + 1 : y;
+        const month = targetMonth > 12 ? 1 : targetMonth;
+        offDays.add(`${year}-${String(month).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`);
       }
     }
   }
-  const workload = text.match(/(?:complete|finish|solve|do)\s+(\d+)\s+([a-z ]+?)\s+in\s+(\d+)\s+days?/i);
-  return { offDays, workload: workload ? { totalTarget: Number(workload[1]), unit: workload[2].trim(), days: Number(workload[3]) } : null };
+  const workload = raw.match(/(?:complete|finish|solve|do)\s+(\d+)\s+([a-z ]+?)\s+in\s+(\d+)\s+days?/i);
+  const rescheduleTomorrow = /\b(?:reschedule|move|shift|postpone)\b.*\btomorrow\b/i.test(raw);
+  return {
+    offDays: [...offDays],
+    rescheduleTomorrow,
+    workload: workload ? { totalTarget: Number(workload[1]), unit: workload[2].trim(), days: Number(workload[3]) } : null
+  };
 }

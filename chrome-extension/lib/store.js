@@ -2,27 +2,58 @@ export const STORE_KEY = "focusflowWorkspaceV1";
 export const AUTH_KEY = "focusflowAuthV1";
 
 export const DEFAULT_SUBJECTS = [
-  { id: "math", name: "Mathematics", color: "#8b83ff", builtIn: true },
-  { id: "physics", name: "Physics", color: "#38bdf8", builtIn: true },
-  { id: "chemistry", name: "Chemistry", color: "#4ade80", builtIn: true },
-  { id: "biology", name: "Biology", color: "#fbbf24", builtIn: true },
-  { id: "other", name: "Other", color: "#f472b6", builtIn: true }
+  { id: "math", localId: 1, name: "Mathematics", color: "#8b83ff", builtIn: true, sortOrder: 0 },
+  { id: "physics", localId: 2, name: "Physics", color: "#38bdf8", builtIn: true, sortOrder: 1 },
+  { id: "chemistry", localId: 3, name: "Chemistry", color: "#4ade80", builtIn: true, sortOrder: 2 },
+  { id: "biology", localId: 4, name: "Biology", color: "#fbbf24", builtIn: true, sortOrder: 3 },
+  { id: "other", localId: 5, name: "Other", color: "#f472b6", builtIn: true, sortOrder: 4 }
 ];
 
 export const DEFAULT_CHAPTERS = {
-  math: ["Sets", "Relations and Functions", "Trigonometric Functions", "Complex Numbers and Quadratic Equations", "Linear Inequalities", "Permutations and Combinations", "Binomial Theorem", "Sequences and Series", "Straight Lines", "Conic Sections", "Introduction to Three Dimensional Geometry", "Limits and Derivatives", "Statistics", "Probability"],
-  physics: ["Units and Measurements", "Motion in a Straight Line", "Motion in a Plane", "Laws of Motion", "Work, Energy and Power", "System of Particles and Rotational Motion", "Gravitation", "Mechanical Properties of Solids", "Mechanical Properties of Fluids", "Thermal Properties of Matter", "Thermodynamics", "Kinetic Theory", "Oscillations", "Waves"],
-  chemistry: ["Some Basic Concepts of Chemistry", "Structure of Atom", "Classification of Elements and Periodicity in Properties", "Chemical Bonding and Molecular Structure", "Thermodynamics", "Equilibrium", "Redox Reactions", "Organic Chemistry: Some Basic Principles and Techniques", "Hydrocarbons"]
+  math: [
+    "Sets", "Relations and Functions", "Trigonometric Functions",
+    "Complex Numbers and Quadratic Equations", "Linear Inequalities",
+    "Permutations and Combinations", "Binomial Theorem", "Sequences and Series",
+    "Straight Lines", "Conic Sections", "Introduction to Three Dimensional Geometry",
+    "Limits and Derivatives", "Statistics", "Probability"
+  ],
+  physics: [
+    "Units and Measurements", "Motion in a Straight Line", "Motion in a Plane",
+    "Laws of Motion", "Work, Energy and Power", "System of Particles and Rotational Motion",
+    "Gravitation", "Mechanical Properties of Solids", "Mechanical Properties of Fluids",
+    "Thermal Properties of Matter", "Thermodynamics", "Kinetic Theory",
+    "Oscillations", "Waves"
+  ],
+  chemistry: [
+    "Some Basic Concepts of Chemistry", "Structure of Atom",
+    "Classification of Elements and Periodicity in Properties",
+    "Chemical Bonding and Molecular Structure", "Thermodynamics", "Equilibrium",
+    "Redox Reactions", "Organic Chemistry: Some Basic Principles and Techniques",
+    "Hydrocarbons"
+  ]
 };
 
+export const DEFAULT_WIDGETS = [
+  { id: "w-focus25", localId: 2000000001, title: "Focus 25", kind: "TIMER", action: "START_SESSION", icon: "TIMER", accent: "INDIGO", size: "SMALL", mode: "TIMED", minutes: 25, strict: true, progressRange: "DAYS", sortOrder: 0, enabled: true, presetTasks: [] },
+  { id: "w-open", localId: 2000000002, title: "Open focus", kind: "OPEN_ENDED", action: "START_SESSION", icon: "PLAY", accent: "TEAL", size: "SMALL", mode: "OPEN_ENDED", minutes: null, strict: true, progressRange: "DAYS", sortOrder: 1, enabled: true, presetTasks: [] },
+  { id: "w-math", localId: 2000000003, title: "Mathematics", kind: "SUBJECT", action: "START_SESSION", icon: "CALCULATE", accent: "AMBER", size: "SMALL", mode: "TIMED", subjectId: "math", minutes: 60, strict: true, progressRange: "DAYS", sortOrder: 2, enabled: true, presetTasks: [] },
+  { id: "w-physics", localId: 2000000004, title: "Physics", kind: "SUBJECT", action: "START_SESSION", icon: "SCIENCE", accent: "ROSE", size: "SMALL", mode: "TIMED", subjectId: "physics", minutes: 60, strict: true, progressRange: "DAYS", sortOrder: 3, enabled: true, presetTasks: [] },
+  { id: "w-progress", localId: 2000000005, title: "Study progress", kind: "PROGRESS", action: "OPEN_STATISTICS", icon: "TROPHY", accent: "TEAL", size: "LARGE", mode: "TIMED", minutes: 25, strict: true, progressRange: "DAYS", sortOrder: 4, enabled: true, presetTasks: [] },
+  { id: "w-plan", localId: 2000000006, title: "Smart Plan Studio", kind: "SMART_PLAN", action: "OPEN_AI_SETUP", icon: "EDIT", accent: "INDIGO", size: "LARGE", mode: "TIMED", minutes: 30, strict: true, progressRange: "DAYS", sortOrder: 5, enabled: true, presetTasks: [] },
+  { id: "w-calendar", localId: 2000000007, title: "Study Calendar", kind: "CALENDAR", action: "OPEN_CALENDAR", icon: "CALENDAR", accent: "GREEN", size: "LARGE", mode: "TIMED", minutes: 30, strict: true, progressRange: "DAYS", sortOrder: 6, enabled: true, presetTasks: [] }
+];
+
 export const DEFAULT_WORKSPACE = {
-  schemaVersion: 1,
-  // Android sync uses positive 64-bit local IDs. Start this browser client in a
-  // separate range so it will not collide with ordinary Room auto-increment IDs.
+  schemaVersion: 2,
+  // Browser local IDs start at 2_000_000_000 so they do not collide with Android Room auto-increments.
   nextTaskLocalId: 2000000000,
   nextSessionLocalId: 2000000000,
   nextEventLocalId: 2000000000,
   nextGoalLocalId: 2000000000,
+  nextWidgetLocalId: 2000000020,
+  nextPresetLocalId: 2000000000,
+  nextSubjectLocalId: 2000000020,
+  nextChapterLocalId: 2000000100,
   settings: {
     theme: "dark",
     strictDefault: true,
@@ -34,6 +65,9 @@ export const DEFAULT_WORKSPACE = {
     blockAllExceptAllowed: false,
     voiceOfflineOnly: false,
     autoSummaryEnabled: true,
+    assistantBubbleEnabled: true,
+    autoLaunchSnapGpt: false,
+    snapGptPackage: "com.snapgpt.assistant",
     defaultShortTasks: 1,
     defaultShortMinutes: 5,
     defaultLongTasks: 3,
@@ -43,6 +77,8 @@ export const DEFAULT_WORKSPACE = {
   },
   subjects: DEFAULT_SUBJECTS,
   chapters: DEFAULT_CHAPTERS,
+  chapterConfidence: {},
+  chapterMeta: {},
   tasks: [],
   sessions: [],
   sessionTasks: [],
@@ -52,17 +88,21 @@ export const DEFAULT_WORKSPACE = {
   blockedSites: [],
   allowedSites: [],
   customSites: [],
-  widgets: [
-    { id: "w-focus25", title: "Focus 25", kind: "TIMER", mode: "TIMED", minutes: 25, strict: true, enabled: true },
-    { id: "w-open", title: "Open focus", kind: "OPEN_ENDED", mode: "OPEN_ENDED", strict: true, enabled: true },
-    { id: "w-math", title: "Mathematics", kind: "SUBJECT", subjectId: "math", minutes: 60, strict: true, enabled: true },
-    { id: "w-physics", title: "Physics", kind: "SUBJECT", subjectId: "physics", minutes: 60, strict: true, enabled: true },
-    { id: "w-progress", title: "Study progress", kind: "PROGRESS", enabled: true },
-    { id: "w-plan", title: "Smart Plan Studio", kind: "SMART_PLAN", enabled: true },
-    { id: "w-calendar", title: "Study Calendar", kind: "CALENDAR", enabled: true }
-  ],
+  widgets: DEFAULT_WIDGETS,
   activeSessionId: null,
   aiProviders: [],
+  activeProviderId: "LOCAL",
+  syncedCloudIds: {
+    subjects: [],
+    chapters: [],
+    tasks: [],
+    sessions: [],
+    events: [],
+    goals: [],
+    widgets: [],
+    presets: [],
+    shieldRules: []
+  },
   lastSyncAt: null
 };
 
@@ -95,7 +135,7 @@ export async function saveWorkspace(workspace) {
 
 export async function updateWorkspace(mutator) {
   const workspace = await loadWorkspace();
-  const result = await mutator(workspace) || workspace;
+  const result = (await mutator(workspace)) || workspace;
   await saveWorkspace(result);
   return result;
 }
@@ -113,4 +153,8 @@ export function todayKey(timeZone = "Asia/Kolkata", date = new Date()) {
   }).formatToParts(date);
   const values = Object.fromEntries(parts.map(p => [p.type, p.value]));
   return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function chapterStorageKey(subjectId, chapterName) {
+  return `${String(subjectId || "")}::${String(chapterName || "").trim().toLowerCase()}`;
 }

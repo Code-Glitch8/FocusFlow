@@ -2,11 +2,22 @@ package com.example.data.remote
 
 import android.content.Context
 import com.example.R
+import com.example.data.local.BreakConfigEntity
 import com.example.data.local.CalendarEventEntity
+import com.example.data.local.ChapterEntity
+import com.example.data.local.DashboardWidgetEntity
 import com.example.data.local.FocusSessionEntity
+import com.example.data.local.PresetEntity
+import com.example.data.local.PresetTaskEntity
+import com.example.data.local.SessionSummaryEntity
+import com.example.data.local.SessionTaskEntity
 import com.example.data.local.StudyGoalEntity
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.SubjectEntity
+import com.example.data.local.SubtaskEntity
+import com.example.model.AppCategory
 import com.example.model.AppSettings
+import com.example.model.WidgetPresetTask
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -128,6 +139,86 @@ class FirestoreSyncRepository(
         )
     }
 
+    fun observeDashboardWidgets(userId: String): Flow<List<CloudDashboardWidget>> = flow {
+        val uid = requireMatchingUser(userId)
+        val path = "users/$uid/dashboardWidgets"
+        emitAll(
+            db.collection("users").document(uid).collection("dashboardWidgets")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CloudDashboardWidget::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, uid, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeSubjects(userId: String): Flow<List<CloudSubject>> = flow {
+        val uid = requireMatchingUser(userId)
+        val path = "users/$uid/subjects"
+        emitAll(
+            db.collection("users").document(uid).collection("subjects")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CloudSubject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, uid, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeChapters(userId: String): Flow<List<CloudChapter>> = flow {
+        val uid = requireMatchingUser(userId)
+        val path = "users/$uid/chapters"
+        emitAll(
+            db.collection("users").document(uid).collection("chapters")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CloudChapter::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, uid, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observePresets(userId: String): Flow<List<CloudPreset>> = flow {
+        val uid = requireMatchingUser(userId)
+        val path = "users/$uid/presets"
+        emitAll(
+            db.collection("users").document(uid).collection("presets")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CloudPreset::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, uid, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeShieldRules(userId: String): Flow<List<CloudShieldRule>> = flow {
+        val uid = requireMatchingUser(userId)
+        val path = "users/$uid/shieldRules"
+        emitAll(
+            db.collection("users").document(uid).collection("shieldRules")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CloudShieldRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, uid, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
     fun observePreferences(userId: String): Flow<CloudPreferences?> = flow {
         val uid = requireMatchingUser(userId)
         val path = "users/$uid/preferences/$PREF_DOC_ID"
@@ -221,7 +312,12 @@ class FirestoreSyncRepository(
         }
     }
 
-    suspend fun upsertStudyTask(userId: String, task: StudyTaskEntity, subjectName: String): Result<Unit> {
+    suspend fun upsertStudyTask(
+        userId: String,
+        task: StudyTaskEntity,
+        subjectName: String,
+        subtasks: List<SubtaskEntity> = emptyList()
+    ): Result<Unit> {
         val docId = "task_${task.id}"
         val docPath = "users/$userId/studyTasks/$docId"
         return try {
@@ -234,6 +330,14 @@ class FirestoreSyncRepository(
             val dismissed = task.carryoverDismissed
             val status = task.status.name.takeIf { it in VALID_TASK_STATUS } ?: "PENDING"
             val origin = task.origin.name.takeIf { it in VALID_TASK_ORIGIN } ?: "MANUAL"
+            val completedAtMs = task.completedAt?.coerceAtLeast(0L)
+            val subtaskMaps = subtasks.sortedBy { it.sortOrder }.take(50).mapIndexed { idx, sub ->
+                mapOf(
+                    "title" to sub.title.trim().take(160).ifEmpty { "Step ${idx + 1}" },
+                    "done" to sub.done,
+                    "sortOrder" to idx.toLong()
+                )
+            }
 
             val docRef = db.collection("users").document(uid).collection("studyTasks").document(docId)
             val existing = docRef.get().await()
@@ -244,6 +348,8 @@ class FirestoreSyncRepository(
                     "estimatedMinutes" to (mins ?: FieldValue.delete()),
                     "scheduledDateKey" to dateKey,
                     "carryoverDismissed" to dismissed,
+                    "subtasks" to subtaskMaps,
+                    "completedAtMs" to (completedAtMs ?: FieldValue.delete()),
                     "status" to status,
                     "origin" to origin,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -257,6 +363,8 @@ class FirestoreSyncRepository(
                     "estimatedMinutes" to mins,
                     "scheduledDateKey" to dateKey,
                     "carryoverDismissed" to dismissed,
+                    "subtasks" to subtaskMaps,
+                    "completedAtMs" to completedAtMs,
                     "status" to status,
                     "origin" to origin,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -289,7 +397,13 @@ class FirestoreSyncRepository(
         }
     }
 
-    suspend fun upsertFocusSession(userId: String, session: FocusSessionEntity): Result<Unit> {
+    suspend fun upsertFocusSession(
+        userId: String,
+        session: FocusSessionEntity,
+        summary: SessionSummaryEntity? = null,
+        sessionTasks: List<SessionTaskEntity> = emptyList(),
+        subjectNamesById: Map<Long, String> = emptyMap()
+    ): Result<Unit> {
         val docId = "session_${session.id}"
         val docPath = "users/$userId/focusSessions/$docId"
         return try {
@@ -302,31 +416,49 @@ class FirestoreSyncRepository(
             val startedMs = session.startedAt.coerceAtLeast(0L)
             val endedMs = session.endedAt?.let { max(startedMs, it) }
             val breakMs = session.breakMsCompleted.coerceAtLeast(0L)
+            val cleanSummaryText = summary?.summaryText?.trim()?.take(4000)?.ifBlank { null }
+            val cleanSummaryProvider = summary?.providerUsed?.trim()?.take(120)?.ifBlank { null }
+            val taskMaps = sessionTasks.sortedBy { it.sortOrder }.take(50).mapIndexed { idx, st ->
+                mutableMapOf<String, Any?>(
+                    "localId" to st.id,
+                    "studyTaskId" to st.studyTaskId,
+                    "title" to st.title.trim().take(200).ifEmpty { "Task ${idx + 1}" },
+                    "subjectName" to (st.subjectId?.let { subjectNamesById[it] } ?: ""),
+                    "estimatedMinutes" to st.estimatedMinutes.toLong().coerceIn(1L, 600L),
+                    "completed" to st.completed,
+                    "sortOrder" to idx.toLong()
+                ).filterValues { it != null }
+            }
 
             val docRef = db.collection("users").document(uid).collection("focusSessions").document(docId)
             val existing = docRef.get().await()
             if (existing.exists()) {
                 val existingStatus = existing.getString("status") ?: "ACTIVE"
                 if (existingStatus == "ACTIVE") {
-                    val updateMap = mutableMapOf<String, Any?>(
+                    val updateMap = mutableMapOf<String, Any>(
                         "label" to cleanLabel,
                         "mode" to mode,
                         "status" to status,
-                        "plannedDurationMinutes" to plannedMins,
-                        "endedAtMs" to endedMs,
+                        "plannedDurationMinutes" to (plannedMins ?: FieldValue.delete()),
+                        "endedAtMs" to (endedMs ?: FieldValue.delete()),
                         "breakMsCompleted" to breakMs,
                         "strictMode" to session.strictMode,
+                        "summaryText" to (cleanSummaryText ?: FieldValue.delete()),
+                        "summaryProvider" to (cleanSummaryProvider ?: FieldValue.delete()),
+                        "sessionTasks" to taskMaps,
                         "updatedAt" to FieldValue.serverTimestamp()
-                    ).filterValues { it != null } as Map<String, Any>
+                    )
                     docRef.update(updateMap).await()
                 } else {
-                    // Terminal status lock: only update mutable metadata while keeping status & endedAtMs untouched
-                    val updateMap = mutableMapOf<String, Any?>(
+                    val updateMap = mutableMapOf<String, Any>(
                         "label" to cleanLabel,
-                        "plannedDurationMinutes" to plannedMins,
+                        "plannedDurationMinutes" to (plannedMins ?: FieldValue.delete()),
                         "breakMsCompleted" to breakMs,
+                        "summaryText" to (cleanSummaryText ?: FieldValue.delete()),
+                        "summaryProvider" to (cleanSummaryProvider ?: FieldValue.delete()),
+                        "sessionTasks" to taskMaps,
                         "updatedAt" to FieldValue.serverTimestamp()
-                    ).filterValues { it != null } as Map<String, Any>
+                    )
                     docRef.update(updateMap).await()
                 }
             } else {
@@ -340,6 +472,9 @@ class FirestoreSyncRepository(
                     "endedAtMs" to endedMs,
                     "breakMsCompleted" to breakMs,
                     "strictMode" to session.strictMode,
+                    "summaryText" to cleanSummaryText,
+                    "summaryProvider" to cleanSummaryProvider,
+                    "sessionTasks" to taskMaps,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null } as Map<String, Any>
@@ -502,37 +637,392 @@ class FirestoreSyncRepository(
         }
     }
 
-    suspend fun upsertPreferences(userId: String, settings: AppSettings): Result<Unit> {
-        val docPath = "users/$userId/preferences/$PREF_DOC_ID"
+    suspend fun upsertDashboardWidget(
+        userId: String,
+        widget: DashboardWidgetEntity,
+        subjectName: String?,
+        presetTasks: List<WidgetPresetTask>
+    ): Result<Unit> {
+        val docId = "widget_${widget.id}"
+        val docPath = "users/$userId/dashboardWidgets/$docId"
         return try {
             val uid = requireMatchingUser(userId)
-            val docRef = db.collection("users").document(uid).collection("preferences").document(PREF_DOC_ID)
+            require(widget.id >= 1L) { "DashboardWidget localId must be >= 1" }
+            val cleanTitle = widget.title.trim().take(120).ifEmpty { "Focus Widget" }
+            val durationMins = widget.durationMinutes?.toLong()?.coerceIn(1L, 720L)
+            val cleanSubjectName = subjectName?.trim()?.take(80)?.ifBlank { null }
+            val sortOrder = widget.sortOrder.toLong().coerceIn(0L, 1000L)
+            val taskMaps = presetTasks.take(30).map { wt ->
+                mapOf(
+                    "title" to wt.title.trim().take(160).ifEmpty { "Focus Task" },
+                    "estimatedMinutes" to wt.estimatedMinutes.toLong().coerceIn(1L, 360L)
+                )
+            }
+
+            val docRef = db.collection("users").document(uid).collection("dashboardWidgets").document(docId)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val updateMap = mutableMapOf<String, Any>(
+                    "title" to cleanTitle,
+                    "type" to widget.type.name,
+                    "action" to widget.action.name,
+                    "icon" to widget.icon.name,
+                    "accent" to widget.accent.name,
+                    "size" to widget.size.name,
+                    "mode" to widget.mode.name,
+                    "durationMinutes" to (durationMins ?: FieldValue.delete()),
+                    "strictMode" to widget.strictMode,
+                    "subjectName" to (cleanSubjectName ?: FieldValue.delete()),
+                    "progressRange" to widget.progressRange.name,
+                    "sortOrder" to sortOrder,
+                    "enabled" to true,
+                    "presetTasks" to taskMaps,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updateMap).await()
+            } else {
+                val createMap = mutableMapOf<String, Any?>(
+                    "localId" to widget.id,
+                    "title" to cleanTitle,
+                    "type" to widget.type.name,
+                    "action" to widget.action.name,
+                    "icon" to widget.icon.name,
+                    "accent" to widget.accent.name,
+                    "size" to widget.size.name,
+                    "mode" to widget.mode.name,
+                    "durationMinutes" to durationMins,
+                    "strictMode" to widget.strictMode,
+                    "subjectName" to cleanSubjectName,
+                    "progressRange" to widget.progressRange.name,
+                    "sortOrder" to sortOrder,
+                    "enabled" to true,
+                    "presetTasks" to taskMaps,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(createMap).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDashboardWidget(userId: String, localWidgetId: Long): Result<Unit> {
+        val docId = "widget_$localWidgetId"
+        val docPath = "users/$userId/dashboardWidgets/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(localWidgetId >= 1L) { "DashboardWidget localId must be >= 1" }
+            db.collection("users").document(uid).collection("dashboardWidgets").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertSubject(userId: String, subject: SubjectEntity): Result<Unit> {
+        val docId = "subject_${subject.id}"
+        val docPath = "users/$userId/subjects/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(subject.id >= 1L) { "Subject localId must be >= 1" }
+            val cleanName = subject.name.trim().take(80).ifEmpty { "Subject" }
+            val sortOrder = subject.sortOrder.toLong().coerceIn(0L, 1000L)
+            val docRef = db.collection("users").document(uid).collection("subjects").document(docId)
             val existing = docRef.get().await()
             if (existing.exists()) {
                 docRef.update(
                     mapOf(
-                        "themeMode" to settings.themeMode.name,
-                        "strictDefault" to settings.strictDefault,
-                        "assistantBubbleEnabled" to settings.assistantBubbleEnabled,
-                        "autoSummaryEnabled" to settings.autoSummaryEnabled,
-                        "voiceOfflineOnly" to settings.voiceOfflineOnly,
-                        "blockYoutubeShorts" to settings.blockYoutubeShorts.name,
+                        "name" to cleanName,
+                        "sortOrder" to sortOrder,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             } else {
                 docRef.set(
                     mapOf(
-                        "themeMode" to settings.themeMode.name,
-                        "strictDefault" to settings.strictDefault,
-                        "assistantBubbleEnabled" to settings.assistantBubbleEnabled,
-                        "autoSummaryEnabled" to settings.autoSummaryEnabled,
-                        "voiceOfflineOnly" to settings.voiceOfflineOnly,
-                        "blockYoutubeShorts" to settings.blockYoutubeShorts.name,
+                        "localId" to subject.id,
+                        "name" to cleanName,
+                        "builtIn" to subject.builtIn,
+                        "sortOrder" to sortOrder,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSubject(userId: String, localSubjectId: Long): Result<Unit> {
+        val docId = "subject_$localSubjectId"
+        val docPath = "users/$userId/subjects/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(localSubjectId >= 1L) { "Subject localId must be >= 1" }
+            db.collection("users").document(uid).collection("subjects").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertChapter(
+        userId: String,
+        chapter: ChapterEntity,
+        subjectName: String,
+        confidence: Int?
+    ): Result<Unit> {
+        val docId = "chapter_${chapter.id}"
+        val docPath = "users/$userId/chapters/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(chapter.id >= 1L && chapter.subjectId >= 1L) { "Chapter & Subject localId must be >= 1" }
+            val cleanSubject = subjectName.trim().take(80).ifEmpty { "Subject" }
+            val cleanName = chapter.name.trim().take(150).ifEmpty { "Chapter" }
+            val sortOrder = chapter.sortOrder.toLong().coerceIn(0L, 1000L)
+            val conf = confidence?.toLong()?.coerceIn(1L, 5L)
+
+            val docRef = db.collection("users").document(uid).collection("chapters").document(docId)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val updateMap = mutableMapOf<String, Any>(
+                    "subjectLocalId" to chapter.subjectId,
+                    "subjectName" to cleanSubject,
+                    "name" to cleanName,
+                    "sortOrder" to sortOrder,
+                    "confidence" to (conf ?: FieldValue.delete()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updateMap).await()
+            } else {
+                val createMap = mutableMapOf<String, Any?>(
+                    "localId" to chapter.id,
+                    "subjectLocalId" to chapter.subjectId,
+                    "subjectName" to cleanSubject,
+                    "name" to cleanName,
+                    "sortOrder" to sortOrder,
+                    "confidence" to conf,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(createMap).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteChapter(userId: String, localChapterId: Long): Result<Unit> {
+        val docId = "chapter_$localChapterId"
+        val docPath = "users/$userId/chapters/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(localChapterId >= 1L) { "Chapter localId must be >= 1" }
+            db.collection("users").document(uid).collection("chapters").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertPreset(
+        userId: String,
+        preset: PresetEntity,
+        subjectNames: List<String>,
+        tasks: List<PresetTaskEntity>
+    ): Result<Unit> {
+        val docId = "preset_${preset.id}"
+        val docPath = "users/$userId/presets/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(preset.id >= 1L) { "Preset localId must be >= 1" }
+            val cleanName = preset.name.trim().take(120).ifEmpty { "Saved routine" }
+            val mode = preset.mode.name.takeIf { it in VALID_FOCUS_MODE } ?: "TIMED"
+            val mins = preset.plannedDurationMinutes?.toLong()?.coerceIn(1L, 720L)
+            val cleanSubjects = subjectNames.map { it.trim().take(80) }.filter { it.isNotEmpty() }.distinct().take(30)
+            val taskMaps = tasks.sortedBy { it.sortOrder }.take(50).map { pt ->
+                mapOf(
+                    "title" to pt.title.trim().take(160).ifEmpty { "Task" },
+                    "estimatedMinutes" to pt.estimatedMinutes.toLong().coerceIn(1L, 360L)
+                )
+            }
+
+            val docRef = db.collection("users").document(uid).collection("presets").document(docId)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val updateMap = mutableMapOf<String, Any>(
+                    "name" to cleanName,
+                    "mode" to mode,
+                    "plannedDurationMinutes" to (mins ?: FieldValue.delete()),
+                    "strictMode" to preset.strictMode,
+                    "subjectNames" to cleanSubjects,
+                    "tasks" to taskMaps,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updateMap).await()
+            } else {
+                val createMap = mutableMapOf<String, Any?>(
+                    "localId" to preset.id,
+                    "name" to cleanName,
+                    "mode" to mode,
+                    "plannedDurationMinutes" to mins,
+                    "strictMode" to preset.strictMode,
+                    "subjectNames" to cleanSubjects,
+                    "tasks" to taskMaps,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(createMap).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePreset(userId: String, localPresetId: Long): Result<Unit> {
+        val docId = "preset_$localPresetId"
+        val docPath = "users/$userId/presets/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            require(localPresetId >= 1L) { "Preset localId must be >= 1" }
+            db.collection("users").document(uid).collection("presets").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertShieldRule(
+        userId: String,
+        identifier: String,
+        label: String,
+        category: AppCategory,
+        ruleType: String,
+        blockedDuringBreak: Boolean
+    ): Result<Unit> {
+        val cleanId = identifier.trim().take(200)
+        require(cleanId.isNotEmpty()) { "Shield identifier cannot be blank" }
+        val docId = androidShieldDocId(ruleType, cleanId)
+        val docPath = "users/$userId/shieldRules/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            val cleanLabel = label.trim().take(120).ifEmpty { cleanId }
+            val safeRuleType = if (ruleType == "ALLOWED") "ALLOWED" else "BLOCKED"
+            val docRef = db.collection("users").document(uid).collection("shieldRules").document(docId)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "label" to cleanLabel,
+                        "category" to category.name,
+                        "ruleType" to safeRuleType,
+                        "blockedDuringBreak" to blockedDuringBreak,
+                        "platform" to "ANDROID",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "identifier" to cleanId,
+                        "label" to cleanLabel,
+                        "category" to category.name,
+                        "ruleType" to safeRuleType,
+                        "blockedDuringBreak" to blockedDuringBreak,
+                        "platform" to "ANDROID",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteShieldRule(userId: String, ruleType: String, identifier: String): Result<Unit> {
+        val docId = androidShieldDocId(ruleType, identifier.trim())
+        val docPath = "users/$userId/shieldRules/$docId"
+        return try {
+            val uid = requireMatchingUser(userId)
+            db.collection("users").document(uid).collection("shieldRules").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertPreferences(
+        userId: String,
+        settings: AppSettings,
+        breakConfig: BreakConfigEntity
+    ): Result<Unit> {
+        val docPath = "users/$userId/preferences/$PREF_DOC_ID"
+        return try {
+            val uid = requireMatchingUser(userId)
+            val docRef = db.collection("users").document(uid).collection("preferences").document(PREF_DOC_ID)
+            val common = mapOf(
+                "themeMode" to settings.themeMode.name,
+                "strictDefault" to settings.strictDefault,
+                "assistantBubbleEnabled" to settings.assistantBubbleEnabled,
+                "autoSummaryEnabled" to settings.autoSummaryEnabled,
+                "voiceOfflineOnly" to settings.voiceOfflineOnly,
+                "blockYoutubeShorts" to settings.blockYoutubeShorts.name,
+                "blockYoutubeApp" to settings.blockYoutubeApp,
+                "blockYoutubeAppDuringBreaks" to settings.blockYoutubeAppDuringBreaks,
+                "skipYoutubeHomeFeed" to settings.skipYoutubeHomeFeed,
+                "blockAllExceptAllowed" to settings.blockAllExceptAllowed,
+                "autoLaunchSnapGpt" to settings.autoLaunchSnapGpt,
+                "snapGptPackage" to settings.snapGptPackage.trim().take(160),
+                "earnedBreaksEnabled" to breakConfig.enabled,
+                "tasksForShortBreak" to breakConfig.tasksForShortBreak.toLong().coerceIn(1L, 20L),
+                "shortBreakMinutes" to breakConfig.shortBreakMinutes.toLong().coerceIn(1L, 60L),
+                "tasksForLongBreak" to breakConfig.tasksForLongBreak.toLong().coerceIn(1L, 30L),
+                "longBreakMinutes" to breakConfig.longBreakMinutes.toLong().coerceIn(1L, 90L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(common).await()
+            } else {
+                docRef.set(common + ("createdAt" to FieldValue.serverTimestamp())).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -556,9 +1046,32 @@ class FirestoreSyncRepository(
                 .toObjects(CloudCalendarEvent::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             val goals = userDoc.collection("studyGoals").get().await()
                 .toObjects(CloudStudyGoal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val widgets = userDoc.collection("dashboardWidgets").get().await()
+                .toObjects(CloudDashboardWidget::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val subjects = userDoc.collection("subjects").get().await()
+                .toObjects(CloudSubject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val chapters = userDoc.collection("chapters").get().await()
+                .toObjects(CloudChapter::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val presets = userDoc.collection("presets").get().await()
+                .toObjects(CloudPreset::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val shieldRules = userDoc.collection("shieldRules").get().await()
+                .toObjects(CloudShieldRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             val prefs = userDoc.collection("preferences").document(PREF_DOC_ID).get().await()
                 .toObject(CloudPreferences::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            Result.success(CloudPullPayload(tasks, sessions, events, goals, prefs))
+            Result.success(
+                CloudPullPayload(
+                    tasks = tasks,
+                    sessions = sessions,
+                    events = events,
+                    goals = goals,
+                    widgets = widgets,
+                    subjects = subjects,
+                    chapters = chapters,
+                    presets = presets,
+                    shieldRules = shieldRules,
+                    preferences = prefs
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -572,17 +1085,28 @@ class FirestoreSyncRepository(
         val sessions: List<CloudFocusSession>,
         val events: List<CloudCalendarEvent>,
         val goals: List<CloudStudyGoal>,
+        val widgets: List<CloudDashboardWidget>,
+        val subjects: List<CloudSubject>,
+        val chapters: List<CloudChapter>,
+        val presets: List<CloudPreset>,
+        val shieldRules: List<CloudShieldRule>,
         val preferences: CloudPreferences?
     )
 
-    private companion object {
-        const val PREF_DOC_ID = "workspace"
-        val VALID_TASK_STATUS = setOf("PENDING", "DONE")
-        val VALID_TASK_ORIGIN = setOf("MANUAL", "AI_TEXT", "AI_VOICE")
-        val VALID_FOCUS_MODE = setOf("TIMED", "OPEN_ENDED")
-        val VALID_SESSION_STATUS = setOf("ACTIVE", "COMPLETED", "ABANDONED")
-        val VALID_EVENT_TYPE = setOf("STUDY", "PW_CLASS", "SCHOOL_CLASS", "HOLIDAY", "REVISION", "BREAK", "OTHER")
-        val VALID_EVENT_STATUS = setOf("PENDING", "COMPLETED", "RESCHEDULED", "CANCELLED")
-        val VALID_GOAL_STATUS = setOf("ACTIVE", "COMPLETED", "ARCHIVED")
+    companion object {
+        private const val PREF_DOC_ID = "workspace"
+        private val VALID_TASK_STATUS = setOf("PENDING", "DONE")
+        private val VALID_TASK_ORIGIN = setOf("MANUAL", "AI_TEXT", "AI_VOICE")
+        private val VALID_FOCUS_MODE = setOf("TIMED", "OPEN_ENDED")
+        private val VALID_SESSION_STATUS = setOf("ACTIVE", "COMPLETED", "ABANDONED")
+        private val VALID_EVENT_TYPE = setOf("STUDY", "PW_CLASS", "SCHOOL_CLASS", "HOLIDAY", "REVISION", "BREAK", "OTHER")
+        private val VALID_EVENT_STATUS = setOf("PENDING", "COMPLETED", "RESCHEDULED", "CANCELLED")
+        private val VALID_GOAL_STATUS = setOf("ACTIVE", "COMPLETED", "ARCHIVED")
+
+        fun androidShieldDocId(ruleType: String, identifier: String): String {
+            val prefix = if (ruleType == "ALLOWED") "android_a_" else "android_b_"
+            val safe = identifier.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(100)
+            return "$prefix$safe"
+        }
     }
 }

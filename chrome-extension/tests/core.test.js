@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { todayKey } from '../lib/store.js';
-import { parseStudyPlan, computeSession, computeEarnedBreaks, computeStats } from '../lib/domain.js';
-import { dateAtTime, dateFromKey, dateKey, buildMonth, indianHoliday, suggestedSchoolPwEvents, distributeGoal } from '../lib/calendar.js';
+import { DEFAULT_WORKSPACE, todayKey, chapterStorageKey } from '../lib/store.js';
+import { parseStudyPlan, computeSession, computeEarnedBreaks, computeStats, setChapterConfidenceValue, getChapterConfidence } from '../lib/domain.js';
+import { dateAtTime, dateFromKey, dateKey, buildMonth, indianHoliday, suggestedSchoolPwEvents, distributeGoal, parsePlanInstructions } from '../lib/calendar.js';
 import { isWebsiteBlocked, domainMatches } from '../lib/shield.js';
+import {
+  mergeAndroidSnapshot, buildStudyTaskDoc, buildFocusSessionDoc, buildWidgetDoc,
+  buildSubjectDoc, buildChapterDoc, buildPresetDoc, buildShieldRuleDoc, buildPreferencesDoc
+} from '../lib/firestore.js';
 
 const istTime = (ms) => new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -37,14 +41,23 @@ test('school and PW timetable is generated in IST', () => {
   assert.deepEqual(suggestedSchoolPwEvents('2026-12-06'), []);
 });
 
-test('goal distribution skips Sundays and schedules after the PW rest buffer', () => {
+test('goal distribution skips Sundays and schedules after the 45-minute PW rest buffer (21:15)', () => {
   const plan = distributeGoal({ title: 'Physics PYQs', totalTarget: 30, completedTarget: 0, dailyTarget: 15, unit: 'PYQs' }, '2026-12-07');
   assert.equal(plan.length, 2);
-  assert.ok(plan.every(event => istTime(event.startDateTime) === '21:30'));
+  assert.ok(plan.every(event => istTime(event.startDateTime) === '21:15'));
   assert.deepEqual(plan.map(event => dateKey(new Date(event.startDateTime))), ['2026-12-07', '2026-12-08']);
 });
 
-test('local study plan parser grounds subject, chapter and stated duration', () => {
+test('calendar plan instruction parser handles tomorrow off, weekday off, and workloads', () => {
+  const intent = parsePlanInstructions('Complete 140 Physics PYQs in 7 days. Friday is off.');
+  assert.equal(intent.workload?.totalTarget, 140);
+  assert.equal(intent.workload?.days, 7);
+  assert.ok(intent.offDays.length >= 1);
+  const reschedule = parsePlanInstructions('Reschedule today to tomorrow');
+  assert.equal(reschedule.rescheduleTomorrow, true);
+});
+
+test('local study plan parser supports timed focus plans and untimed daily to-dos', () => {
   const workspace = {
     settings: { timezone: 'Asia/Kolkata' },
     subjects: [{ id: 'math', name: 'Mathematics' }, { id: 'physics', name: 'Physics' }],
@@ -59,6 +72,11 @@ test('local study plan parser grounds subject, chapter and stated duration', () 
   assert.equal(tasks[0].chapter, 'Thermodynamics');
   assert.equal(tasks[0].estimatedMinutes, 45);
   assert.ok(tasks[0].subtasks.length > 0);
+
+  const daily = parseStudyPlan('Read organic notes; revise Waves for 30 min', workspace, { daily: true });
+  assert.equal(daily.length, 2);
+  assert.equal(daily[0].estimatedMinutes, null);
+  assert.equal(daily[1].estimatedMinutes, 30);
 });
 
 test('earned-break milestones prioritise long breaks at overlapping milestones', () => {
@@ -102,17 +120,104 @@ test('website domain matching and strict shield rules are scoped to browser site
   assert.equal(isWebsiteBlocked(workspace, 'https://www.youtube.com/shorts/abc').blocked, true);
 });
 
-test('statistics report completed focus time and a qualifying day streak', () => {
+test('statistics report completed focus time, weekly buckets, and qualifying streak', () => {
   const now = dateAtTime('2026-12-08', 12, 0);
   const workspace = {
     settings: { timezone: 'Asia/Kolkata' },
     sessions: [
       { id: 'a', status: 'COMPLETED', startedAt: dateAtTime('2026-12-07', 8, 0).getTime(), endedAt: dateAtTime('2026-12-07', 9, 15).getTime(), breakMsCompleted: 0 },
       { id: 'b', status: 'COMPLETED', startedAt: dateAtTime('2026-12-08', 8, 0).getTime(), endedAt: dateAtTime('2026-12-08', 9, 0).getTime(), breakMsCompleted: 0 }
-    ], tasks: []
+    ],
+    tasks: []
   };
   const stats = computeStats(workspace, now);
   assert.equal(stats.todayFocusMinutes, 60);
   assert.equal(stats.totalFocusMinutes, 135);
   assert.equal(stats.streakDays, 2);
+  assert.equal(stats.weekDays.length, 7);
+  assert.equal(stats.weeklyBuckets.length, 4);
+});
+
+test('Firestore payload builders obey firestore.rules update & field constraints', () => {
+  const ws = structuredClone(DEFAULT_WORKSPACE);
+  const taskDoc = buildStudyTaskDoc({
+    localId: 10, title: 'Optics', subjectId: 'physics', estimatedMinutes: 40,
+    scheduledDateKey: '2026-12-08', status: 'DONE', completedAt: 9999, subtasks: [{ title: 'Sheet 1', completed: true }]
+  }, ws, false);
+  assert.equal(taskDoc.localId, 10);
+  assert.equal(taskDoc.subtasks[0].done, true);
+
+  const terminalSessionUpdate = buildFocusSessionDoc({ localId: 5, label: 'Edited', mode: 'TIMED', status: 'COMPLETED', plannedDurationMinutes: 30, breakMsCompleted: 0 }, ws, { status: 'COMPLETED' });
+  assert.equal('status' in terminalSessionUpdate, false);
+
+  const subjectUpdate = buildSubjectDoc({ localId: 2, name: 'Physics Adv', builtIn: false, sortOrder: 1 }, 1, true);
+  assert.equal('builtIn' in subjectUpdate, false);
+  assert.equal('localId' in subjectUpdate, false);
+
+  const shieldUpdate = buildShieldRuleDoc('reddit.com', 'BLOCKED', true, true);
+  assert.equal('identifier' in shieldUpdate, false);
+  assert.equal(shieldUpdate.platform, 'CHROME');
+
+  const prefs = buildPreferencesDoc(ws.settings);
+  assert.equal(prefs.earnedBreaksEnabled, true);
+  assert.equal(prefs.shortBreakMinutes, 5);
+});
+
+test('mergeAndroidSnapshot syncs widgets, subjects, chapters, tasks, presets, shield rules & deletes', () => {
+  const ws = structuredClone(DEFAULT_WORKSPACE);
+  setChapterConfidenceValue(ws, 'math', 'Sets', 4);
+  assert.equal(getChapterConfidence(ws, 'math', 'Sets'), 4);
+
+  mergeAndroidSnapshot(ws, {
+    subjects: [
+      { localId: 2, name: 'Physics', builtIn: true, sortOrder: 1 },
+      { localId: 90, name: 'Computer Science', builtIn: false, sortOrder: 5 }
+    ],
+    chapters: [
+      { localId: 500, subjectLocalId: 90, subjectName: 'Computer Science', name: 'Recursion', sortOrder: 0, confidence: 5 }
+    ],
+    tasks: [
+      { localId: 77, title: 'Revise Recursion', subjectName: 'Computer Science', estimatedMinutes: 35, scheduledDateKey: '2026-12-08', status: 'PENDING', subtasks: [{ title: 'Trace stack', done: true }] }
+    ],
+    sessions: [
+      { localId: 88, label: 'CS Block', mode: 'TIMED', status: 'COMPLETED', startedAtMs: 1000, endedAtMs: 61000, breakMsCompleted: 0, summaryText: 'Good focus', summaryProvider: 'Gemini', sessionTasks: [{ title: 'Recursion', completed: true }] }
+    ],
+    widgets: [
+      { localId: 1, title: 'Focus 25', type: 'TIMER', action: 'START_SESSION', icon: 'TIMER', accent: 'INDIGO', size: 'SMALL', mode: 'TIMED', durationMinutes: 25, strictMode: true, progressRange: 'DAYS', sortOrder: 0 },
+      { localId: 99, title: 'CS Deep Work', type: 'SUBJECT', action: 'START_SESSION', icon: 'BOOK', accent: 'TEAL', size: 'LARGE', mode: 'TIMED', durationMinutes: 90, strictMode: true, subjectName: 'Computer Science', progressRange: 'DAYS', sortOrder: 7, presetTasks: [{ title: 'Solve 5 DP problems', estimatedMinutes: 45 }] }
+    ],
+    presets: [
+      { localId: 33, name: 'Evening Sprint', mode: 'TIMED', plannedDurationMinutes: 50, strictMode: true, subjectNames: ['Physics'], tasks: [{ title: 'PYQs', estimatedMinutes: 50 }] }
+    ],
+    shieldRules: [
+      { documentId: 'android_b_com_instagram_android', identifier: 'com.instagram.android', ruleType: 'BLOCKED', platform: 'ANDROID', blockedDuringBreak: true },
+      { documentId: 'chrome_b_instagram_com', identifier: 'instagram.com', ruleType: 'BLOCKED', platform: 'CHROME', blockedDuringBreak: true }
+    ],
+    preferences: {
+      themeMode: 'LIGHT', strictDefault: true, autoSummaryEnabled: false, voiceOfflineOnly: true,
+      blockYoutubeShorts: 'ALWAYS', earnedBreaksEnabled: true, tasksForShortBreak: 2, shortBreakMinutes: 10
+    }
+  });
+
+  const cs = ws.subjects.find(s => s.name === 'Computer Science');
+  assert.ok(cs);
+  assert.ok(ws.chapters[cs.id].includes('Recursion'));
+  assert.equal(getChapterConfidence(ws, cs.id, 'Recursion'), 5);
+  assert.equal(ws.tasks.find(t => t.localId === 77)?.subtasks[0].completed, true);
+  assert.equal(ws.sessions.find(s => s.localId === 88)?.summary, 'Good focus');
+  assert.equal(ws.widgets.find(w => w.localId === 99)?.presetTasks.length, 1);
+  assert.equal(ws.widgets.filter(w => w.title === 'Focus 25').length, 1);
+  assert.equal(ws.presets.find(p => p.localId === 33)?.minutes, 50);
+  assert.ok(ws.blockedSites.some(s => s.domain === 'instagram.com' && s.blockedDuringBreak));
+  assert.ok(!ws.blockedSites.some(s => s.domain === 'com.instagram.android'));
+  assert.equal(ws.settings.theme, 'light');
+  assert.equal(ws.settings.defaultShortMinutes, 10);
+
+  // Remote delete propagation removes previously synced widget 99 and task 77
+  mergeAndroidSnapshot(ws, {
+    tasks: [],
+    widgets: [{ localId: 1, title: 'Focus 25', type: 'TIMER', action: 'START_SESSION', icon: 'TIMER', accent: 'INDIGO', size: 'SMALL', mode: 'TIMED', durationMinutes: 25, strictMode: true, progressRange: 'DAYS', sortOrder: 0 }]
+  });
+  assert.equal(ws.tasks.some(t => t.localId === 77), false);
+  assert.equal(ws.widgets.some(w => w.localId === 99), false);
 });

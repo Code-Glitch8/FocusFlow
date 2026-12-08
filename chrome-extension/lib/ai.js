@@ -1,6 +1,8 @@
 import { parseStudyPlan } from "./domain.js";
 import { makeId } from "./store.js";
 
+export const FREE_LLM_API_ROUTING_MODES = ["auto", "auto:fast", "auto:smart", "auto:reliable"];
+
 const API_DEFAULTS = {
   FREE_LLM_API: { baseUrl: "http://localhost:3001/v1", model: "auto" },
   OPENAI: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
@@ -17,9 +19,11 @@ function resolveProvider(provider) {
       break;
     }
   }
-  if (provider?.type === "FREE_LLM_API") {
-    const path = new URL(base).pathname;
-    if (!path || path === "/") base += "/v1";
+  if (provider?.type === "FREE_LLM_API" && base) {
+    try {
+      const path = new URL(base).pathname;
+      if (!path || path === "/") base += "/v1";
+    } catch { /* validate url in caller */ }
   }
   return { ...provider, baseUrl: base, model: String(provider?.model || defaults.model || "gpt-4o-mini").trim() };
 }
@@ -41,7 +45,7 @@ function providerHeaders(provider) {
   return headers;
 }
 
-function listModelNames(payload, gemini = false) {
+function listModelNames(payload) {
   const rows = payload?.data || payload?.models || [];
   return rows.map(item => String(item.id || item.name || "").replace(/^models\//, "")).filter(Boolean);
 }
@@ -58,8 +62,8 @@ export async function testProvider(rawProvider) {
   const response = await fetch(url, { headers: providerHeaders(provider) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`Provider test failed (${response.status}): ${payload.error?.message || "Check the URL and API key."}`);
-  const models = listModelNames(payload, provider.type === "GEMINI");
-  if (provider.type === "FREE_LLM_API") return [...new Set(["auto", "auto:fast", "auto:smart", "auto:reliable", ...models])];
+  const models = listModelNames(payload);
+  if (provider.type === "FREE_LLM_API") return [...new Set([...FREE_LLM_API_ROUTING_MODES, ...models])];
   return models.length ? models : ["Connection successful"];
 }
 
@@ -116,10 +120,15 @@ async function chatCompletion(rawProvider, prompt, { json = false, temperature =
   };
 }
 
-export async function extractStudyTasks(raw, workspace, provider) {
-  const local = parseStudyPlan(raw, workspace);
-  if (!provider || (!provider.baseUrl && !API_DEFAULTS[provider.type]?.baseUrl)) return { tasks: local, providerUsed: "FocusFlow local parser" };
-  const prompt = `Convert the student's exact study plan into JSON only: {"tasks":[{"title":"...","subject":"Mathematics|Physics|Chemistry|Biology|Other or null","chapter":"exact existing chapter or null","minutes":integer or null}]}. Do not invent work, chapters, or quantities. Preserve each separate task. Do not infer a duration when none was said. Plan: ${raw}\nSubjects and chapters: ${JSON.stringify(workspace.chapters)}`;
+export async function extractStudyTasks(raw, workspace, provider, { daily = false } = {}) {
+  const local = parseStudyPlan(raw, workspace, { daily });
+  if (!provider || (!provider.baseUrl && !API_DEFAULTS[provider.type]?.baseUrl)) {
+    return { tasks: local, providerUsed: "FocusFlow local parser" };
+  }
+  const timeRule = daily
+    ? "Estimate minutes ONLY if the user mentioned a duration or workload; otherwise set minutes to null."
+    : "Do not invent work, chapters, or quantities. Preserve each separate task.";
+  const prompt = `Convert the student's exact study plan into JSON only: {"tasks":[{"title":"...","subject":"Mathematics|Physics|Chemistry|Biology|Other or null","chapter":"exact existing chapter or null","minutes":integer or null}]}. ${timeRule} Plan: ${raw}\nSubjects and chapters: ${JSON.stringify(workspace.chapters)}`;
   const reply = await chatCompletion(provider, prompt, { json: true, temperature: 0.1 });
   const parsed = extractJson(reply.text);
   const allowed = new Set(local.map(t => t.title.toLowerCase()));
@@ -131,15 +140,27 @@ export async function extractStudyTasks(raw, workspace, provider) {
     const chapter = chapters.find(c => c.toLowerCase() === String(item.chapter || "").toLowerCase()) || null;
     const minutes = item.minutes == null || item.minutes === "" ? null : Number(item.minutes);
     return [{
-      id: makeId("task"), title, subjectId: subject?.id || null, chapter,
-      estimatedMinutes: Number.isFinite(minutes) && minutes > 0 ? Math.max(1, Math.min(600, minutes)) : (local.find(t => t.title.toLowerCase() === title.toLowerCase())?.estimatedMinutes ?? null),
-      subtasks: [], status: "PENDING", origin: "AI_TEXT", scheduledDateKey: local[0]?.scheduledDateKey || ""
+      id: makeId(daily ? "todo" : "task"),
+      title,
+      subjectId: subject?.id || null,
+      chapter,
+      estimatedMinutes: Number.isFinite(minutes) && minutes > 0
+        ? Math.max(1, Math.min(600, Math.round(minutes)))
+        : (local.find(t => t.title.toLowerCase() === title.toLowerCase())?.estimatedMinutes ?? null),
+      subtasks: [],
+      status: "PENDING",
+      origin: "AI_TEXT",
+      carryoverDismissed: false,
+      scheduledDateKey: local[0]?.scheduledDateKey || ""
     }];
   });
-  return { tasks: tasks.length ? tasks : local, providerUsed: `${provider.name || provider.type}${reply.model ? ` (${reply.model})` : ""}` };
+  return {
+    tasks: tasks.length ? tasks : local,
+    providerUsed: `${provider.name || provider.type}${reply.model ? ` (${reply.model})` : ""}`
+  };
 }
 
-export async function generateSessionSummary(session, tasks, provider) {
+export async function generateSessionSummaryWithMeta(session, tasks, provider) {
   const done = tasks.filter(t => t.completed);
   const durationMinutes = Math.max(0, Math.round(((session.endedAt || Date.now()) - session.startedAt - (session.breakMsCompleted || 0)) / 60000));
   const facts = {
@@ -150,8 +171,19 @@ export async function generateSessionSummary(session, tasks, provider) {
     pending: tasks.filter(t => !t.completed).map(t => t.title)
   };
   if (!provider || (!provider.baseUrl && !API_DEFAULTS[provider.type]?.baseUrl)) {
-    return `You focused for about ${facts.durationMinutes} minutes. You completed ${done.length} of ${tasks.length} session tasks. ${facts.pending.length ? `Still pending: ${facts.pending.join(", ")}.` : "All session tasks were completed."}`;
+    return {
+      text: `You focused for about ${facts.durationMinutes} minutes. You completed ${done.length} of ${tasks.length} session tasks. ${facts.pending.length ? `Still pending: ${facts.pending.join(", ")}.` : "All session tasks were completed."}`,
+      providerUsed: "FocusFlow local summary"
+    };
   }
   const reply = await chatCompletion(provider, `Write a short, accurate study reflection using only these facts. Do not claim pending tasks were completed. Facts: ${JSON.stringify(facts)}`, { temperature: 0.2 });
-  return reply.text || "Your session was saved.";
+  return {
+    text: reply.text || "Your session was saved.",
+    providerUsed: `${provider.name || provider.type}${reply.model ? ` (${reply.model})` : ""}`
+  };
+}
+
+export async function generateSessionSummary(session, tasks, provider) {
+  const result = await generateSessionSummaryWithMeta(session, tasks, provider);
+  return result.text;
 }

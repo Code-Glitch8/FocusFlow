@@ -163,6 +163,7 @@ class FocusFlowViewModel(
     private val aiService = StudyAiService()
     private val cloudCoordinator = CloudWorkspaceCoordinator(dao, repository, firestoreRepository)
     private var cloudSyncJob: Job? = null
+    private var cloudRealtimeJob: Job? = null
 
     private val _route = MutableStateFlow<FocusRoute>(FocusRoute.Tab(TopTab.HOME))
     private val _backStack = MutableStateFlow<List<FocusRoute>>(emptyList())
@@ -372,9 +373,16 @@ class FocusFlowViewModel(
                 }
                 val result = cloudCoordinator.performBiDirectionalSync(currentUserId)
                 if (result.isSuccess) {
+                    if (cloudRealtimeJob?.isActive != true) {
+                        cloudRealtimeJob = cloudCoordinator.startRealtimeObservers(
+                            userId = currentUserId,
+                            scope = viewModelScope,
+                            onRemoteApplied = { platformBridge.refreshWidgets() }
+                        )
+                    }
                     platformBridge.refreshWidgets()
                     if (showSuccessToast) {
-                        _toast.value = "Synced workspace with Firebase Cloud."
+                        _toast.value = "Synced workspace across devices."
                     }
                 } else if (showSuccessToast) {
                     _toast.value = result.exceptionOrNull()?.localizedMessage ?: "Cloud sync failed."
@@ -386,6 +394,8 @@ class FocusFlowViewModel(
     }
 
     fun prepareForSignOut() {
+        cloudRealtimeJob?.cancel()
+        cloudRealtimeJob = null
         cloudSyncJob?.cancel()
         cloudSyncJob = null
     }
@@ -484,6 +494,7 @@ class FocusFlowViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        cloudRealtimeJob?.cancel()
         cloudSyncJob?.cancel()
         platformBridge.release()
     }
@@ -542,8 +553,11 @@ class FocusFlowViewModel(
 
     fun setChapterConfidence(chapterId: Long, stars: Int) {
         val clamped = stars.coerceIn(1, 5)
-        updateSettings { settings ->
-            settings.copy(chapterConfidence = settings.chapterConfidence + (chapterId to clamped))
+        viewModelScope.launch {
+            repository.updateSettings { settings ->
+                settings.copy(chapterConfidence = settings.chapterConfidence + (chapterId to clamped))
+            }
+            cloudCoordinator.syncChapterById(currentUserId, chapterId)
         }
     }
 
@@ -593,13 +607,16 @@ class FocusFlowViewModel(
 
     fun updateWidgetProgressRange(widget: DashboardWidgetEntity, range: ProgressRange) {
         viewModelScope.launch {
-            repository.saveWidget(widget.copy(progressRange = range))
+            val savedId = repository.saveWidget(widget.copy(progressRange = range))
+            cloudCoordinator.syncWidgetById(currentUserId, savedId)
+            platformBridge.refreshWidgets()
         }
     }
 
     fun saveWidget(widget: DashboardWidgetEntity) {
         viewModelScope.launch {
-            repository.saveWidget(widget)
+            val savedId = repository.saveWidget(widget)
+            cloudCoordinator.syncWidgetById(currentUserId, savedId)
             platformBridge.refreshWidgets()
         }
     }
@@ -615,6 +632,7 @@ class FocusFlowViewModel(
                 if (cleaned.isEmpty()) next.remove(savedId) else next[savedId] = cleaned
                 settings.copy(widgetPresetTasks = next)
             }
+            cloudCoordinator.syncWidgetById(currentUserId, savedId)
             platformBridge.refreshWidgets()
         }
     }
@@ -650,6 +668,7 @@ class FocusFlowViewModel(
                     androidWidgetBindings = s.androidWidgetBindings.filterValues { it != id }
                 )
             }
+            cloudCoordinator.deleteWidgetCloud(currentUserId, id)
             platformBridge.refreshWidgets()
         }
     }
@@ -657,13 +676,17 @@ class FocusFlowViewModel(
     fun moveWidget(id: Long, delta: Int) {
         viewModelScope.launch {
             repository.moveWidget(id, delta)
+            cloudCoordinator.syncAllWidgets(currentUserId)
             platformBridge.refreshWidgets()
         }
     }
 
     fun resetWidgets() {
         viewModelScope.launch {
+            val existingIds = dao.getWidgetsOnce().map { it.id }
             repository.resetDefaultWidgets()
+            existingIds.forEach { oldId -> cloudCoordinator.deleteWidgetCloud(currentUserId, oldId) }
+            cloudCoordinator.syncAllWidgets(currentUserId)
             platformBridge.refreshWidgets()
             _toast.value = "Default dashboard widgets restored."
         }
@@ -671,27 +694,47 @@ class FocusFlowViewModel(
 
     // Subjects & Chapters
     fun addSubject(name: String) {
-        viewModelScope.launch { repository.addSubject(name) }
+        viewModelScope.launch {
+            val id = repository.addSubject(name)
+            if (id > 0L) cloudCoordinator.syncSubjectById(currentUserId, id)
+        }
     }
 
     fun renameSubject(subject: SubjectEntity, name: String) {
-        viewModelScope.launch { repository.renameSubject(subject, name) }
+        viewModelScope.launch {
+            repository.renameSubject(subject, name)
+            cloudCoordinator.syncSubjectById(currentUserId, subject.id)
+        }
     }
 
     fun deleteCustomSubject(subject: SubjectEntity) {
-        viewModelScope.launch { repository.deleteCustomSubject(subject) }
+        viewModelScope.launch {
+            val chapterIds = dao.getChaptersOnce().filter { it.subjectId == subject.id }.map { it.id }
+            repository.deleteCustomSubject(subject)
+            chapterIds.forEach { chId -> cloudCoordinator.deleteChapterCloud(currentUserId, chId) }
+            cloudCoordinator.deleteSubjectCloud(currentUserId, subject.id)
+        }
     }
 
     fun addChapter(subjectId: Long, name: String) {
-        viewModelScope.launch { repository.addChapter(subjectId, name) }
+        viewModelScope.launch {
+            val id = repository.addChapter(subjectId, name)
+            if (id > 0L) cloudCoordinator.syncChapterById(currentUserId, id)
+        }
     }
 
     fun renameChapter(chapter: ChapterEntity, name: String) {
-        viewModelScope.launch { repository.renameChapter(chapter, name) }
+        viewModelScope.launch {
+            repository.renameChapter(chapter, name)
+            cloudCoordinator.syncChapterById(currentUserId, chapter.id)
+        }
     }
 
     fun deleteChapter(chapterId: Long) {
-        viewModelScope.launch { repository.deleteChapter(chapterId) }
+        viewModelScope.launch {
+            repository.deleteChapter(chapterId)
+            cloudCoordinator.deleteChapterCloud(currentUserId, chapterId)
+        }
     }
 
     // Tasks & Subtasks
@@ -839,7 +882,10 @@ class FocusFlowViewModel(
     }
 
     fun toggleSubtask(subtask: SubtaskEntity) {
-        viewModelScope.launch { repository.toggleSubtaskDone(subtask) }
+        viewModelScope.launch {
+            repository.toggleSubtaskDone(subtask)
+            cloudCoordinator.syncSingleTaskById(currentUserId, subtask.taskId)
+        }
     }
 
     // Voice & AI Extraction
@@ -964,6 +1010,7 @@ class FocusFlowViewModel(
         viewModelScope.launch {
             repository.toggleSessionTask(task)
             task.studyTaskId?.let { cloudCoordinator.syncSingleTaskById(currentUserId, it) }
+            cloudCoordinator.syncSessionById(currentUserId, task.sessionId)
             platformBridge.refreshWidgets()
         }
     }
@@ -972,13 +1019,16 @@ class FocusFlowViewModel(
         val activeId = uiState.value.activeSession?.id ?: return
         viewModelScope.launch {
             repository.addTaskToActiveSession(activeId, title, minutes)
+            cloudCoordinator.syncSessionById(currentUserId, activeId)
             platformBridge.refreshWidgets()
         }
     }
 
     fun deleteSessionTask(taskId: Long) {
         viewModelScope.launch {
+            val sessionId = dao.getSessionTasksOnce().find { it.id == taskId }?.sessionId
             repository.deleteSessionTask(taskId)
+            sessionId?.let { cloudCoordinator.syncSessionById(currentUserId, it) }
             platformBridge.refreshWidgets()
         }
     }
@@ -990,6 +1040,7 @@ class FocusFlowViewModel(
             if (!ok) {
                 _toast.value = "Complete more tasks to earn this break."
             } else {
+                cloudCoordinator.syncSessionById(currentUserId, activeId)
                 platformBridge.refreshWidgets()
             }
         }
@@ -999,6 +1050,7 @@ class FocusFlowViewModel(
         val activeId = uiState.value.activeSession?.id ?: return
         viewModelScope.launch {
             repository.endBreakEarly(activeId)
+            cloudCoordinator.syncSessionById(currentUserId, activeId)
             platformBridge.refreshWidgets()
         }
     }
@@ -1082,6 +1134,7 @@ class FocusFlowViewModel(
             try {
                 val res = aiService.generateSessionSummary(prompt, state.activeProvider)
                 repository.saveSessionSummary(sessionId, res.summary, res.providerUsed)
+                cloudCoordinator.syncSessionById(currentUserId, sessionId)
                 if (res.warning != null) {
                     _summaryError.value = res.warning
                 }
@@ -1106,13 +1159,17 @@ class FocusFlowViewModel(
         draftTasks: List<DraftStudyTask>
     ) {
         viewModelScope.launch {
-            repository.savePreset(name, mode, durationMinutes, strictMode, subjectPlans, draftTasks)
+            val id = repository.savePreset(name, mode, durationMinutes, strictMode, subjectPlans, draftTasks)
+            cloudCoordinator.syncPresetById(currentUserId, id)
             _toast.value = "Preset '$name' saved."
         }
     }
 
     fun deletePreset(id: Long) {
-        viewModelScope.launch { repository.deletePreset(id) }
+        viewModelScope.launch {
+            repository.deletePreset(id)
+            cloudCoordinator.deletePresetCloud(currentUserId, id)
+        }
     }
 
     // App Guard & Blocking
@@ -1187,38 +1244,67 @@ class FocusFlowViewModel(
                 repository.updateSettings {
                     it.copy(blockYoutubeApp = false, blockYoutubeAppDuringBreaks = false)
                 }
+                cloudCoordinator.syncPreferencesAndBreakConfig(currentUserId)
             }
             val app = uiState.value.allCatalogApps.find { it.packageName == packageName }
-            repository.toggleBlockedApp(packageName, app?.label ?: packageName, app?.category ?: AppCategory.CUSTOM, block = false)
+            val label = app?.label ?: packageName
+            val cat = app?.category ?: AppCategory.CUSTOM
+            repository.toggleBlockedApp(packageName, label, cat, block = false)
+            cloudCoordinator.syncShieldApp(currentUserId, packageName, label, cat, "BLOCKED", false, enabled = false)
             ShieldStateBridge.clearAlert()
             platformBridge.dismissShieldOverlay()
         }
     }
 
     fun toggleBlockedApp(packageName: String, label: String, category: AppCategory, block: Boolean) {
-        viewModelScope.launch { repository.toggleBlockedApp(packageName, label, category, block) }
+        viewModelScope.launch {
+            repository.toggleBlockedApp(packageName, label, category, block)
+            cloudCoordinator.syncShieldApp(currentUserId, packageName, label, category, "BLOCKED", false, enabled = block)
+        }
     }
 
     fun setBlockedDuringBreak(packageName: String, blockedDuringBreak: Boolean) {
-        viewModelScope.launch { repository.setBlockedDuringBreak(packageName, blockedDuringBreak) }
+        viewModelScope.launch {
+            repository.setBlockedDuringBreak(packageName, blockedDuringBreak)
+            dao.getBlockedAppsOnce().find { it.packageName == packageName }?.let { app ->
+                cloudCoordinator.syncShieldApp(currentUserId, app.packageName, app.label, app.category, "BLOCKED", blockedDuringBreak, enabled = true)
+            }
+        }
     }
 
     fun toggleAllowedApp(packageName: String, label: String, category: AppCategory, allow: Boolean) {
-        viewModelScope.launch { repository.toggleAllowedApp(packageName, label, category, allow) }
+        viewModelScope.launch {
+            repository.toggleAllowedApp(packageName, label, category, allow)
+            cloudCoordinator.syncShieldApp(currentUserId, packageName, label, category, "ALLOWED", false, enabled = allow)
+        }
     }
 
     fun addCustomApp(packageName: String, label: String, category: AppCategory, addToBlocked: Boolean) {
-        viewModelScope.launch { repository.addCustomApp(packageName, label, category, addToBlocked) }
+        viewModelScope.launch {
+            repository.addCustomApp(packageName, label, category, addToBlocked)
+            cloudCoordinator.syncShieldApp(
+                currentUserId,
+                packageName.trim(),
+                label.trim().ifEmpty { packageName.trim() },
+                category,
+                if (addToBlocked) "BLOCKED" else "ALLOWED",
+                false,
+                enabled = true
+            )
+        }
     }
 
     fun saveBreakConfig(config: BreakConfigEntity) {
-        viewModelScope.launch { repository.saveBreakConfig(config) }
+        viewModelScope.launch {
+            repository.saveBreakConfig(config)
+            cloudCoordinator.syncPreferencesAndBreakConfig(currentUserId)
+        }
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         viewModelScope.launch {
             repository.updateSettings(transform)
-            firestoreRepository.upsertPreferences(currentUserId, repository.getSettingsOnce())
+            cloudCoordinator.syncPreferencesAndBreakConfig(currentUserId)
         }
     }
 
@@ -1271,7 +1357,7 @@ class FocusFlowViewModel(
         }
     }
 
-    // Backup & LAN Sync
+    // Backup & Cloud Restore
     suspend fun exportDatabaseJson(): String = repository.exportDatabaseJson()
 
     suspend fun exportSettingsJson(): String = repository.exportSettingsJson()
@@ -1279,7 +1365,11 @@ class FocusFlowViewModel(
     fun importDatabaseJson(raw: String) {
         viewModelScope.launch {
             runCatching { repository.importDatabaseJson(raw) }
-                .onSuccess { _toast.value = "Database backup restored." }
+                .onSuccess {
+                    cloudCoordinator.pushFullLocalSnapshot(currentUserId)
+                    platformBridge.refreshWidgets()
+                    _toast.value = "Database backup restored & synced."
+                }
                 .onFailure { _toast.value = "Restore failed: ${it.localizedMessage}" }
         }
     }
@@ -1287,14 +1377,25 @@ class FocusFlowViewModel(
     fun importSettingsJson(raw: String) {
         viewModelScope.launch {
             runCatching { repository.importSettingsJson(raw) }
-                .onSuccess { _toast.value = "Settings imported." }
+                .onSuccess {
+                    cloudCoordinator.syncPreferencesAndBreakConfig(currentUserId)
+                    _toast.value = "Settings imported & synced."
+                }
                 .onFailure { _toast.value = "Import failed: ${it.localizedMessage}" }
         }
     }
 
     fun clearAllStudyData() {
         viewModelScope.launch {
+            val taskIds = dao.getStudyTasksOnce().map { it.id }
+            val sessionIds = dao.getSessionsOnce().map { it.id }
+            val eventIds = dao.getCalendarEventsOnce().map { it.id }
+            val presetIds = dao.getPresetsOnce().map { it.id }
             repository.clearAllStudyData()
+            taskIds.forEach { firestoreRepository.deleteStudyTask(currentUserId, it) }
+            sessionIds.forEach { firestoreRepository.deleteFocusSession(currentUserId, it) }
+            eventIds.forEach { firestoreRepository.deleteCalendarEvent(currentUserId, it) }
+            presetIds.forEach { firestoreRepository.deletePreset(currentUserId, it) }
             platformBridge.refreshWidgets()
             _toast.value = "Study data cleared. Default workspace restored."
         }

@@ -12,16 +12,19 @@
     <header class="topbar">
       <div class="brand-lockup">
         <div class="brand-mark small">F</div>
-        <div><div class="brand-name">FocusFlow</div><div class="brand-caption">STUDY WORKSPACE</div></div>
+        <div>
+          <div class="brand-name">FocusFlow</div>
+          <div class="brand-caption">STUDY WORKSPACE</div>
+        </div>
       </div>
       <div class="top-actions">
-        <span id="syncDot" class="sync-dot" title="Local workspace"></span>
-        <button id="profileBtn" class="avatar-btn" aria-label="Account">G</button>
+        <span id="syncDot" class="sync-dot local" title="Local workspace"></span>
+        <button id="profileBtn" class="avatar-btn" aria-label="Account and cloud sync">G</button>
       </div>
     </header>
     <section id="authGate" class="auth-gate hidden"></section>
     <div id="workspaceShell">
-      <nav class="nav-strip" id="navStrip">
+      <nav class="nav-strip" id="navStrip" aria-label="Primary sections">
         <button class="nav-item active" data-page="home">Today</button>
         <button class="nav-item" data-page="focus">Focus</button>
         <button class="nav-item" data-page="tasks">Tasks</button>
@@ -30,14 +33,14 @@
         <button class="nav-item" data-page="shield">Shield</button>
       </nav>
       <main id="mainContent" class="main-content" tabindex="-1"></main>
-      <footer class="bottom-bar">
+      <footer class="bottom-bar" aria-label="Secondary sections">
         <button data-page="subjects">Subjects</button>
         <button data-page="widgets">Widgets</button>
         <button data-page="settings">Settings</button>
         <button data-page="history">History</button>
       </footer>
     </div>
-    <div id="toast" class="toast" role="status"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <div id="modalRoot"></div>
   </div>
   <script type="module" src="sidepanel.js"></script>

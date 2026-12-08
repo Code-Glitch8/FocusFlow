@@ -29,6 +29,8 @@ data class CloudStudyTask(
     val estimatedMinutes: Long? = null,
     val scheduledDateKey: String = "",
     val carryoverDismissed: Boolean = false,
+    val subtasks: List<Map<String, Any?>> = emptyList(),
+    val completedAtMs: Long? = null,
     val status: String = "PENDING",
     val origin: String = "MANUAL",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -48,6 +50,9 @@ data class CloudFocusSession(
     val endedAtMs: Long? = null,
     val breakMsCompleted: Long = 0L,
     val strictMode: Boolean = true,
+    val summaryText: String? = null,
+    val summaryProvider: String? = null,
+    val sessionTasks: List<Map<String, Any?>> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -88,6 +93,84 @@ data class CloudStudyGoal(
 
 @Keep
 @IgnoreExtraProperties
+data class CloudDashboardWidget(
+    @DocumentId val id: String = "",
+    val localId: Long = 0L,
+    val title: String = "",
+    val type: String = "TIMER",
+    val action: String = "START_SESSION",
+    val icon: String = "TIMER",
+    val accent: String = "INDIGO",
+    val size: String = "SMALL",
+    val mode: String = "TIMED",
+    val durationMinutes: Long? = null,
+    val strictMode: Boolean = true,
+    val subjectName: String? = null,
+    val progressRange: String = "DAYS",
+    val sortOrder: Long = 0L,
+    val enabled: Boolean = true,
+    val presetTasks: List<Map<String, Any?>> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudSubject(
+    @DocumentId val id: String = "",
+    val localId: Long = 0L,
+    val name: String = "",
+    val builtIn: Boolean = false,
+    val sortOrder: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudChapter(
+    @DocumentId val id: String = "",
+    val localId: Long = 0L,
+    val subjectLocalId: Long = 0L,
+    val subjectName: String = "",
+    val name: String = "",
+    val sortOrder: Long = 0L,
+    val confidence: Long? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudPreset(
+    @DocumentId val id: String = "",
+    val localId: Long = 0L,
+    val name: String = "",
+    val mode: String = "TIMED",
+    val plannedDurationMinutes: Long? = null,
+    val strictMode: Boolean = true,
+    val subjectNames: List<String> = emptyList(),
+    val tasks: List<Map<String, Any?>> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudShieldRule(
+    @DocumentId val id: String = "",
+    val identifier: String = "",
+    val label: String = "",
+    val category: String = "SOCIAL",
+    val ruleType: String = "BLOCKED",
+    val blockedDuringBreak: Boolean = false,
+    val platform: String = "ANDROID",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CloudPreferences(
     @DocumentId val id: String = "",
     val themeMode: String = "DARK",
@@ -96,6 +179,17 @@ data class CloudPreferences(
     val autoSummaryEnabled: Boolean = true,
     val voiceOfflineOnly: Boolean = false,
     val blockYoutubeShorts: String = "DURING_SESSIONS",
+    val blockYoutubeApp: Boolean = false,
+    val blockYoutubeAppDuringBreaks: Boolean = false,
+    val skipYoutubeHomeFeed: Boolean = false,
+    val blockAllExceptAllowed: Boolean = false,
+    val autoLaunchSnapGpt: Boolean = false,
+    val snapGptPackage: String = "com.snapgpt.assistant",
+    val earnedBreaksEnabled: Boolean = true,
+    val tasksForShortBreak: Long = 1L,
+    val shortBreakMinutes: Long = 5L,
+    val tasksForLongBreak: Long = 3L,
+    val longBreakMinutes: Long = 15L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

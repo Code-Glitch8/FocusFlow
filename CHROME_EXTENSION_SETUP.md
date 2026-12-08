@@ -1,53 +1,38 @@
-# FocusFlow Chrome Extension — Google Account Setup
+# FocusFlow Chrome Extension — Google Account & Cross-Device Sync Setup
 
-The Android app and Chrome extension must authenticate against the **same Firebase project**. Google is the only sign-in provider exposed by FocusFlow; Firebase Authentication exchanges the Google OAuth credential for a Firebase user session. The Firebase UID is the identity used by the existing Firestore rules and data paths.
+FocusFlow Android phones and the FocusFlow Chrome extension both authenticate with **Google** against the same Firebase project (`gen-lang-client-0450354945`), sharing the exact same Firestore database ID:
 
-## 1. Values required from the existing Firebase project
+`ai-studio-android-appbuild-572a192f-eca2-411b-8655-433437a539d7`
 
-The current repository does not include `google-services.json`, the Firebase Web API key, or a Chrome OAuth client ID. Do not invent these values.
+Local Wi-Fi / LAN pairing and TCP snapshot transfers have been completely removed from Android. Signing in with the same Google/Gmail account on two Android phones and in Chrome keeps your entire workspace synchronized automatically.
 
-From Firebase Console → Project settings → General, copy:
-- **Web API Key** — used by Firebase Authentication's Identity Toolkit and Secure Token REST endpoints.
-- **Project ID** — used to address the Firebase project.
+## 1. Pre-configured Firebase values
 
-From Firebase Console → Authentication → Sign-in method, ensure **Google** is enabled.
+`chrome-extension/lib/config.js` is already wired to this repository's `google-services.json`:
+- `firebaseProjectId`: `gen-lang-client-0450354945`
+- `firebaseApiKey`: configured from `google-services.json`
+- `firestoreDatabaseId`: `ai-studio-android-appbuild-572a192f-eca2-411b-8655-433437a539d7`
 
-## 2. Create a Chrome OAuth client
+Ensure **Google** is enabled under Firebase Console → Authentication → Sign-in method.
 
-In Google Cloud Console for the same project, configure the OAuth consent screen if it is not already configured. Create an OAuth client of type **Chrome Extension**, register the extension ID that Chrome assigns to the installed extension, and copy the resulting client ID.
+## 2. Configure the Chrome Extension OAuth Client (One Step Required)
 
-The extension ID must stay the same between development and installed builds. For unpacked development, load the same extracted extension folder in `chrome://extensions` and use the ID shown there. Do not change or remove the manifest `key` after distributing the extension if a fixed key is configured.
+Because Chrome Extension OAuth client IDs are bound by Google Cloud Console to your local unpacked extension ID:
 
-## 3. Configure the extension
+1. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** → select the `chrome-extension/` folder.
+2. Copy the **Extension ID** shown on the loaded FocusFlow card.
+3. In Google Cloud Console for project `gen-lang-client-0450354945`, go to **APIs & Services → Credentials → Create Credentials → OAuth client ID** → Application type: **Chrome Extension**, and paste your extension ID.
+4. Copy the generated Client ID and paste it into `chrome-extension/manifest.json` replacing `YOUR_CHROME_EXTENSION_OAUTH_CLIENT_ID.apps.googleusercontent.com`.
+5. Reload the extension in `chrome://extensions`, open the side panel, and click **Continue with Google**.
 
-In the Chrome extension source:
-- Set `oauth2.client_id` in `manifest.json` to the Chrome Extension OAuth client ID.
-- Set `firebaseApiKey` and `firebaseProjectId` in `lib/config.js`.
-- Keep `firestoreDatabaseId` aligned with the Android database ID:
-  `ai-studio-android-appbuild-572a192f-eca2-411b-8655-433437a539d7`.
+## 3. Synced data across Android phones & Chrome
 
-Reload the unpacked extension after editing the manifest. Then open the FocusFlow side panel and select **Continue with Google**. The Google account selected in the Chrome browser profile must be the same account used in the Android app. A Gmail website session alone does not necessarily mean Chrome's browser profile is signed in.
-
-## 4. Shared account and supported cloud data
-
-The extension exchanges the Google OAuth access token with Firebase Authentication using provider `google.com`, then uses the returned Firebase ID token for Firestore. This is designed to produce the same Firebase UID as Android when both use the same Firebase project and Google account.
-
-The existing Android Firestore schema currently syncs:
-- study tasks,
-- focus sessions,
-- calendar events,
-- study goals,
-- user profile and selected workspace preferences.
-
-The existing Android schema does not currently upload every local item (for example, all subject/chapter catalog data, presets, widget layouts, subtasks, and shield lists). Those should not be presented as cross-device synced unless the Firestore schema and both clients are expanded together.
-
-## 5. Android sync
-
-The Android Backup & Data page now exposes **Google account cloud sync** and a manual **Sync now** action. The same signed-in Google account is used automatically during cloud sync. Local Wi-Fi peer discovery, pairing codes, and TCP snapshot transfers have been removed.
-
-## 6. Security notes
-
-- Never commit a service-account JSON file or private key.
-- Firebase Web API keys and OAuth client IDs are project identifiers intended for client apps, but should still be restricted/configured appropriately in Google Cloud.
-- Firestore authorization must continue to rely on authenticated Firebase UID checks. Do not replace the rules with public read/write access.
-- If Google sign-in fails, first verify that Google is enabled in Firebase Authentication, the Chrome OAuth client is registered against the actual extension ID, the Firebase Web API key belongs to the same project, and the Chrome profile is signed in to the intended account.
+All 10 isolated per-user Firestore subcollections sync bi-directionally (including creates, updates, and deletes):
+- `studyTasks` (including daily to-dos, carryover dismissal, subtasks, and completion timestamps)
+- `focusSessions` (including `sessionTasks` and AI reflection summaries/providers)
+- `calendarEvents` & `studyGoals`
+- `dashboardWidgets` (icons, accents, sizes, modes, durations, preset tasks, sort order, enabled state)
+- `subjects` & `chapters` (including Class 11 catalogue, custom subjects/chapters, and 1–5 confidence ratings)
+- `presets` (reusable session templates)
+- `shieldRules` (scoped by `platform`: Android app packages & Chrome domains coexist without overwriting each other)
+- `preferences/workspace` (theme, strict default, YouTube Shorts / Home Feed / full blocking toggles, earned break milestones)

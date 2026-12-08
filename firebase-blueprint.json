@@ -44,106 +44,44 @@
       "description": "Cloud-synced daily study task authored or dictated by the student.",
       "type": "object",
       "properties": {
-        "localId": {
-          "type": "integer",
-          "description": "Room local primary key identifier for bidirectional sync."
+        "localId": { "type": "integer", "description": "Room/client numeric identifier." },
+        "title": { "type": "string", "description": "Task title." },
+        "subjectName": { "type": "string", "description": "Associated subject label." },
+        "estimatedMinutes": { "type": "integer", "description": "Optional estimated study duration in minutes." },
+        "scheduledDateKey": { "type": "string", "description": "YYYY-MM-DD target day key for daily To-Do and overdue carryover tracking." },
+        "carryoverDismissed": { "type": "boolean", "description": "True if user dismissed an overdue carryover item from Today's To-Do list." },
+        "status": { "type": "string", "enum": ["PENDING", "DONE"], "description": "Completion state." },
+        "origin": { "type": "string", "enum": ["MANUAL", "AI_TEXT", "AI_VOICE"], "description": "Source of the task." },
+        "subtasks": {
+          "type": "array",
+          "description": "Optional list of subtasks attached to this task.",
+          "items": { "type": "object" }
         },
-        "title": {
-          "type": "string",
-          "description": "Task title."
-        },
-        "subjectName": {
-          "type": "string",
-          "description": "Associated subject label."
-        },
-        "estimatedMinutes": {
-          "type": "integer",
-          "description": "Optional estimated study duration in minutes."
-        },
-        "scheduledDateKey": {
-          "type": "string",
-          "description": "YYYY-MM-DD target day key for daily To-Do and overdue carryover tracking."
-        },
-        "carryoverDismissed": {
-          "type": "boolean",
-          "description": "True if user dismissed an overdue carryover item from Today's To-Do list."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["PENDING", "DONE"],
-          "description": "Completion state."
-        },
-        "origin": {
-          "type": "string",
-          "enum": ["MANUAL", "AI_TEXT", "AI_VOICE"],
-          "description": "Source of the task."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
-        }
+        "completedAtMs": { "type": "integer", "description": "Optional completion epoch milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["localId", "title", "subjectName", "status", "origin", "createdAt", "updatedAt"]
     },
     "CloudFocusSession": {
       "title": "CloudFocusSession",
-      "description": "Cloud-synced study focus session log.",
+      "description": "Cloud-synced study focus session log, checklist, and reflection.",
       "type": "object",
       "properties": {
-        "localId": {
-          "type": "integer",
-          "description": "Room local session identifier."
-        },
-        "label": {
-          "type": "string",
-          "description": "Focus session title."
-        },
-        "mode": {
-          "type": "string",
-          "enum": ["TIMED", "OPEN_ENDED"],
-          "description": "Timer mode."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["ACTIVE", "COMPLETED", "ABANDONED"],
-          "description": "Session lifecycle status."
-        },
-        "plannedDurationMinutes": {
-          "type": "integer",
-          "description": "Optional planned minutes for TIMED mode."
-        },
-        "startedAtMs": {
-          "type": "integer",
-          "description": "Session start epoch milliseconds."
-        },
-        "endedAtMs": {
-          "type": "integer",
-          "description": "Optional session end epoch milliseconds."
-        },
-        "breakMsCompleted": {
-          "type": "integer",
-          "description": "Accumulated break milliseconds."
-        },
-        "strictMode": {
-          "type": "boolean",
-          "description": "Whether strict app shield mode is active."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
-        }
+        "localId": { "type": "integer" },
+        "label": { "type": "string" },
+        "mode": { "type": "string", "enum": ["TIMED", "OPEN_ENDED"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "ABANDONED"] },
+        "plannedDurationMinutes": { "type": "integer" },
+        "startedAtMs": { "type": "integer" },
+        "endedAtMs": { "type": "integer" },
+        "breakMsCompleted": { "type": "integer" },
+        "strictMode": { "type": "boolean" },
+        "summaryText": { "type": "string" },
+        "summaryProvider": { "type": "string" },
+        "sessionTasks": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["localId", "label", "mode", "status", "startedAtMs", "breakMsCompleted", "strictMode", "createdAt", "updatedAt"]
     },
@@ -152,50 +90,16 @@
       "description": "Cloud-synced study calendar event, scheduled PYQ block, class, or holiday.",
       "type": "object",
       "properties": {
-        "localId": {
-          "type": "integer",
-          "description": "Room local calendar event identifier."
-        },
-        "title": {
-          "type": "string",
-          "description": "Calendar event title."
-        },
-        "description": {
-          "type": "string",
-          "description": "Event details."
-        },
-        "eventType": {
-          "type": "string",
-          "enum": ["STUDY", "PW_CLASS", "SCHOOL_CLASS", "HOLIDAY", "REVISION", "BREAK", "OTHER"],
-          "description": "Category of calendar entry."
-        },
-        "startDateTime": {
-          "type": "integer",
-          "description": "Event start epoch milliseconds."
-        },
-        "endDateTime": {
-          "type": "integer",
-          "description": "Event end epoch milliseconds."
-        },
-        "durationMinutes": {
-          "type": "integer",
-          "description": "Event duration in minutes."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["PENDING", "COMPLETED", "RESCHEDULED", "CANCELLED"],
-          "description": "Schedule status."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
-        }
+        "localId": { "type": "integer" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["STUDY", "PW_CLASS", "SCHOOL_CLASS", "HOLIDAY", "REVISION", "BREAK", "OTHER"] },
+        "startDateTime": { "type": "integer" },
+        "endDateTime": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "RESCHEDULED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["localId", "title", "description", "eventType", "startDateTime", "endDateTime", "durationMinutes", "status", "createdAt", "updatedAt"]
     },
@@ -204,101 +108,133 @@
       "description": "Cloud-synced multi-day study goal target.",
       "type": "object",
       "properties": {
-        "localId": {
-          "type": "integer",
-          "description": "Room local study goal identifier."
-        },
-        "title": {
-          "type": "string",
-          "description": "Goal title."
-        },
-        "totalTarget": {
-          "type": "integer",
-          "description": "Total target quantity (e.g., PYQs or pages)."
-        },
-        "completedTarget": {
-          "type": "integer",
-          "description": "Completed target count."
-        },
-        "unit": {
-          "type": "string",
-          "description": "Target measurement unit."
-        },
-        "startDate": {
-          "type": "integer",
-          "description": "Goal start epoch milliseconds."
-        },
-        "endDate": {
-          "type": "integer",
-          "description": "Goal end epoch milliseconds."
-        },
-        "dailyTarget": {
-          "type": "integer",
-          "description": "Daily quota target."
-        },
-        "estimatedTotalMinutes": {
-          "type": "integer",
-          "description": "Estimated total study minutes."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["ACTIVE", "COMPLETED", "ARCHIVED"],
-          "description": "Goal lifecycle state."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
-        }
+        "localId": { "type": "integer" },
+        "title": { "type": "string" },
+        "totalTarget": { "type": "integer" },
+        "completedTarget": { "type": "integer" },
+        "unit": { "type": "string" },
+        "startDate": { "type": "integer" },
+        "endDate": { "type": "integer" },
+        "dailyTarget": { "type": "integer" },
+        "estimatedTotalMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "ARCHIVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["localId", "title", "totalTarget", "completedTarget", "unit", "startDate", "endDate", "dailyTarget", "estimatedTotalMinutes", "status", "createdAt", "updatedAt"]
     },
-    "CloudPreferences": {
-      "title": "CloudPreferences",
-      "description": "Cloud-synced workspace settings for theme, strict focus shield, and voice/AI toggles.",
+    "CloudDashboardWidget": {
+      "title": "CloudDashboardWidget",
+      "description": "Cloud-synced FocusFlow dashboard/focus widget card and attached preset tasks.",
       "type": "object",
       "properties": {
-        "themeMode": {
-          "type": "string",
-          "enum": ["DARK", "LIGHT", "SYSTEM"],
-          "description": "App theme preference."
-        },
-        "strictDefault": {
-          "type": "boolean",
-          "description": "Strict focus mode default."
-        },
-        "assistantBubbleEnabled": {
-          "type": "boolean",
-          "description": "Floating timer assistant toggle."
-        },
-        "autoSummaryEnabled": {
-          "type": "boolean",
-          "description": "Automatic AI session summary toggle."
-        },
-        "voiceOfflineOnly": {
-          "type": "boolean",
-          "description": "Prefer offline voice recognition toggle."
-        },
-        "blockYoutubeShorts": {
-          "type": "string",
-          "enum": ["OFF", "DURING_SESSIONS", "ALWAYS"],
-          "description": "YouTube Shorts blocking policy."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
-        }
+        "localId": { "type": "integer" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["TIMER", "OPEN_ENDED", "SUBJECT", "PROGRESS", "QUOTE", "SMART_PLAN", "CALENDAR"] },
+        "action": { "type": "string", "enum": ["START_SESSION", "OPEN_STATISTICS", "OPEN_AI_SETUP", "OPEN_CALENDAR"] },
+        "icon": { "type": "string" },
+        "accent": { "type": "string" },
+        "size": { "type": "string", "enum": ["SMALL", "LARGE"] },
+        "mode": { "type": "string", "enum": ["TIMED", "OPEN_ENDED"] },
+        "durationMinutes": { "type": "integer" },
+        "strictMode": { "type": "boolean" },
+        "subjectName": { "type": "string" },
+        "progressRange": { "type": "string", "enum": ["DAYS", "WEEKS", "MONTH"] },
+        "sortOrder": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "presetTasks": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "title", "type", "action", "icon", "accent", "size", "mode", "strictMode", "progressRange", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "CloudSubject": {
+      "title": "CloudSubject",
+      "description": "Cloud-synced study subject entry.",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "name": { "type": "string" },
+        "builtIn": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "name", "builtIn", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "CloudChapter": {
+      "title": "CloudChapter",
+      "description": "Cloud-synced chapter entry and confidence rating.",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "subjectLocalId": { "type": "integer" },
+        "subjectName": { "type": "string" },
+        "name": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "confidence": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "subjectLocalId", "subjectName", "name", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "CloudPreset": {
+      "title": "CloudPreset",
+      "description": "Cloud-synced reusable session preset.",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "name": { "type": "string" },
+        "mode": { "type": "string", "enum": ["TIMED", "OPEN_ENDED"] },
+        "plannedDurationMinutes": { "type": "integer" },
+        "strictMode": { "type": "boolean" },
+        "subjectNames": { "type": "array", "items": { "type": "string" } },
+        "tasks": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "name", "mode", "strictMode", "createdAt", "updatedAt"]
+    },
+    "CloudShieldRule": {
+      "title": "CloudShieldRule",
+      "description": "Cloud-synced blocked/allowed app or website rule.",
+      "type": "object",
+      "properties": {
+        "identifier": { "type": "string" },
+        "label": { "type": "string" },
+        "category": { "type": "string", "enum": ["SOCIAL", "ENTERTAINMENT", "GAME", "CUSTOM"] },
+        "ruleType": { "type": "string", "enum": ["BLOCKED", "ALLOWED"] },
+        "blockedDuringBreak": { "type": "boolean" },
+        "platform": { "type": "string", "enum": ["ANDROID", "CHROME", "ALL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["identifier", "label", "category", "ruleType", "blockedDuringBreak", "createdAt", "updatedAt"]
+    },
+    "CloudPreferences": {
+      "title": "CloudPreferences",
+      "description": "Cloud-synced workspace settings for theme, strict focus shield, earned breaks, and voice/AI toggles.",
+      "type": "object",
+      "properties": {
+        "themeMode": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "strictDefault": { "type": "boolean" },
+        "assistantBubbleEnabled": { "type": "boolean" },
+        "autoSummaryEnabled": { "type": "boolean" },
+        "voiceOfflineOnly": { "type": "boolean" },
+        "blockYoutubeShorts": { "type": "string", "enum": ["OFF", "DURING_SESSIONS", "ALWAYS"] },
+        "blockYoutubeApp": { "type": "boolean" },
+        "blockYoutubeAppDuringBreaks": { "type": "boolean" },
+        "skipYoutubeHomeFeed": { "type": "boolean" },
+        "blockAllExceptAllowed": { "type": "boolean" },
+        "autoLaunchSnapGpt": { "type": "boolean" },
+        "snapGptPackage": { "type": "string" },
+        "earnedBreaksEnabled": { "type": "boolean" },
+        "tasksForShortBreak": { "type": "integer" },
+        "shortBreakMinutes": { "type": "integer" },
+        "tasksForLongBreak": { "type": "integer" },
+        "longBreakMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["themeMode", "strictDefault", "assistantBubbleEnabled", "autoSummaryEnabled", "voiceOfflineOnly", "blockYoutubeShorts", "createdAt", "updatedAt"]
     }
@@ -310,23 +246,43 @@
     },
     "/users/{userId}/studyTasks/{taskId}": {
       "schema": { "$ref": "#/entities/CloudStudyTask" },
-      "description": "User-scoped study tasks synced with Room."
+      "description": "User-scoped study tasks synced across phones and Chrome."
     },
     "/users/{userId}/focusSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/CloudFocusSession" },
-      "description": "User-scoped focus session history synced with Room."
+      "description": "User-scoped focus session history synced across phones and Chrome."
     },
     "/users/{userId}/calendarEvents/{eventId}": {
       "schema": { "$ref": "#/entities/CloudCalendarEvent" },
-      "description": "User-scoped study calendar events synced with Room."
+      "description": "User-scoped study calendar events synced across phones and Chrome."
     },
     "/users/{userId}/studyGoals/{goalId}": {
       "schema": { "$ref": "#/entities/CloudStudyGoal" },
-      "description": "User-scoped study goals synced with Room."
+      "description": "User-scoped study goals synced across phones and Chrome."
+    },
+    "/users/{userId}/dashboardWidgets/{widgetId}": {
+      "schema": { "$ref": "#/entities/CloudDashboardWidget" },
+      "description": "User-scoped FocusFlow dashboard and focus widgets synced across phones and Chrome."
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/CloudSubject" },
+      "description": "User-scoped study subjects synced across phones and Chrome."
+    },
+    "/users/{userId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/CloudChapter" },
+      "description": "User-scoped study chapters & confidence ratings synced across phones and Chrome."
+    },
+    "/users/{userId}/presets/{presetId}": {
+      "schema": { "$ref": "#/entities/CloudPreset" },
+      "description": "User-scoped reusable focus presets synced across phones and Chrome."
+    },
+    "/users/{userId}/shieldRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/CloudShieldRule" },
+      "description": "User-scoped blocked and allowed site/app shield rules."
     },
     "/users/{userId}/preferences/{prefId}": {
       "schema": { "$ref": "#/entities/CloudPreferences" },
-      "description": "User-scoped workspace preferences synced with DataStore."
+      "description": "User-scoped workspace preferences & earned break configuration."
     }
   }
 }
