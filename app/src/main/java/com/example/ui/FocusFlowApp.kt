@@ -87,9 +87,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOutGoogleUser
 import com.example.ui.screens.AuthScreen
-import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
@@ -97,65 +96,86 @@ fun FocusFlowRoot(
     initialTab: TopTab? = null,
     openTodayTodos: Boolean = false,
     onConsumeInitialTab: () -> Unit = {},
-    auth: FirebaseAuth = Firebase.auth
+    auth: FirebaseAuth? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
+
+    // Do not resolve Firebase.auth in a default parameter: when google-services.json
+    // is absent, that access throws before the sign-in screen can render.
+    val configuredAuth = remember(context, auth) {
+        auth ?: runCatching {
+            FirebaseAuth.getInstance(FirebaseApp.getInstance())
+        }.getOrNull()
+    }
 
     FocusFlowTheme {
-        if (user == null) {
-            AuthScreen(onAuthSuccess = {})
+        if (configuredAuth == null) {
+            AuthScreen(
+                onAuthSuccess = {},
+                firebaseAuth = null
+            )
         } else {
-            key(user.uid) {
-                val viewModel: FocusFlowViewModel = viewModel(
-                    key = user.uid,
-                    factory = FocusFlowViewModel.factory(
-                        application = context.applicationContext as Application,
-                        firestore = FirebaseFirestore.getInstance(
-                            context.applicationContext.getString(R.string.firestore_database_id)
-                        ),
-                        currentUserId = user.uid,
-                        userEmail = user.email,
-                        userDisplayName = user.displayName
-                    )
+            val currentUser by configuredAuth.authStateFlow()
+                .collectAsStateWithLifecycle(initialValue = configuredAuth.currentUser)
+            val user = currentUser
+
+            if (user == null) {
+                AuthScreen(
+                    onAuthSuccess = {},
+                    firebaseAuth = configuredAuth
                 )
+            } else {
+                key(user.uid) {
+                    val viewModel: FocusFlowViewModel = viewModel(
+                        key = user.uid,
+                        factory = FocusFlowViewModel.factory(
+                            application = context.applicationContext as Application,
+                            firestore = FirebaseFirestore.getInstance(
+                                context.applicationContext.getString(R.string.firestore_database_id)
+                            ),
+                            currentUserId = user.uid,
+                            userEmail = user.email,
+                            userDisplayName = user.displayName
+                        )
+                    )
 
-                LaunchedEffect(initialTab, openTodayTodos) {
-                    if (openTodayTodos) {
-                        viewModel.openTodayTodoScreen(triggerDictation = false)
-                        onConsumeInitialTab()
-                    } else if (initialTab != null) {
-                        viewModel.selectTopTab(initialTab)
-                        onConsumeInitialTab()
-                    }
-                }
-
-                val lifecycleOwner = LocalLifecycleOwner.current
-                DisposableEffect(lifecycleOwner, viewModel) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_START) {
-                            viewModel.refreshPermissions()
+                    LaunchedEffect(initialTab, openTodayTodos) {
+                        if (openTodayTodos) {
+                            viewModel.openTodayTodoScreen(triggerDictation = false)
+                            onConsumeInitialTab()
+                        } else if (initialTab != null) {
+                            viewModel.selectTopTab(initialTab)
+                            onConsumeInitialTab()
                         }
                     }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
 
-                FocusFlowApp(
-                    viewModel = viewModel,
-                    onSignOut = {
-                        signOutGoogleUser(
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            onBeforeFirebaseSignOut = {
-                                viewModel.prepareForSignOut()
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner, viewModel) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_START) {
+                                viewModel.refreshPermissions()
                             }
-                        )
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                     }
-                )
+
+                    FocusFlowApp(
+                        viewModel = viewModel,
+                        onSignOut = {
+                            signOutGoogleUser(
+                                firebaseAuth = configuredAuth,
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onBeforeFirebaseSignOut = {
+                                    viewModel.prepareForSignOut()
+                                }
+                            )
+                        }
+                    )
+                }
             }
         }
     }

@@ -48,13 +48,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.ui.auth.FIREBASE_ANDROID_SETUP_MESSAGE
+import com.example.ui.auth.GOOGLE_OAUTH_SETUP_MESSAGE
 import com.example.ui.auth.GoogleSignInButton
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.getGoogleWebClientId
+import com.google.firebase.auth.FirebaseAuth
 import com.example.ui.components.FocusFlowBrandMark
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    firebaseAuth: FirebaseAuth? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -63,19 +68,34 @@ fun AuthScreen(
     var checkingAutoSignIn by remember { mutableStateOf(true) }
     var authError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
+    LaunchedEffect(firebaseAuth) {
+        when {
+            firebaseAuth == null -> {
+                authError = FIREBASE_ANDROID_SETUP_MESSAGE
                 checkingAutoSignIn = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
+            }
+            getGoogleWebClientId(context) == null -> {
+                authError = GOOGLE_OAUTH_SETUP_MESSAGE
                 checkingAutoSignIn = false
-            },
-            scope = scope
-        )
+            }
+            else -> attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                firebaseAuth = firebaseAuth,
+                onAuthSuccess = {
+                    checkingAutoSignIn = false
+                    authError = null
+                    onAuthSuccess()
+                },
+                onUnauthenticated = {
+                    checkingAutoSignIn = false
+                },
+                scope = scope,
+                onAuthError = { message ->
+                    authError = message
+                }
+            )
+        }
     }
 
     Box(
@@ -182,6 +202,7 @@ fun AuthScreen(
             }
 
             GoogleSignInButton(
+                firebaseAuth = firebaseAuth,
                 onAuthSuccess = {
                     authError = null
                     onAuthSuccess()
