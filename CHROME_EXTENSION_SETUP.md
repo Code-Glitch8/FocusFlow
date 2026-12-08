@@ -8,10 +8,12 @@ Local Wi-Fi / LAN pairing and TCP snapshot transfers have been completely remove
 
 ## 1. Pre-configured Firebase values
 
-`chrome-extension/lib/config.js` is already wired to this repository's `google-services.json`:
+`chrome-extension/lib/config.js` contains the client-side Firebase web configuration for this project:
 - `firebaseProjectId`: `gen-lang-client-0450354945`
-- `firebaseApiKey`: configured from `google-services.json`
+- `firebaseApiKey`: configured in `chrome-extension/lib/config.js`
 - `firestoreDatabaseId`: `ai-studio-android-appbuild-572a192f-eca2-411b-8655-433437a539d7`
+
+Android uses a separate `app/google-services.json` file. That file is not present in this repository; see [FIREBASE_AUTH_AND_SYNC_SETUP.md](FIREBASE_AUTH_AND_SYNC_SETUP.md) for the Android and GitHub Actions setup.
 
 Ensure **Google** is enabled under Firebase Console → Authentication → Sign-in method.
 

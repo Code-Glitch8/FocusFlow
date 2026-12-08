@@ -23,3 +23,6 @@ debug.keystore
 **/bin/
 **/obj/
 artifacts/windows/
+
+# Firebase Android configuration is environment-specific and should not be committed.
+app/google-services.json

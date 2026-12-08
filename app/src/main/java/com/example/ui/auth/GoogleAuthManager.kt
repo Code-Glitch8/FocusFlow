@@ -2,6 +2,7 @@ package com.example.ui.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -29,11 +30,9 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -46,10 +45,16 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "Auth"
 
+internal const val FIREBASE_ANDROID_SETUP_MESSAGE =
+    "Firebase is not initialized. Add a valid app/google-services.json for Android package " +
+        "com.aistudio.focusflow.k7m2xp, then rebuild the app."
+
+internal const val GOOGLE_OAUTH_SETUP_MESSAGE =
+    "Google Sign-In is not configured. The Firebase Android config must contain a Web OAuth client ID."
+
 /**
- * Google Services generates this resource only when a valid google-services.json
- * is present. Resolve it dynamically so builds without that optional file still
- * compile, while configured builds continue to use the generated OAuth client ID.
+ * The Google Services Gradle plugin generates this resource from app/google-services.json.
+ * The Web OAuth client ID is required by Credential Manager when requesting a Google ID token.
  */
 internal fun getGoogleWebClientId(context: Context): String? {
     val resourceId = context.resources.getIdentifier(
@@ -58,7 +63,9 @@ internal fun getGoogleWebClientId(context: Context): String? {
         context.packageName
     )
     if (resourceId == 0) return null
-    return context.getString(resourceId).takeIf { it.isNotBlank() }
+    return context.getString(resourceId)
+        .trim()
+        .takeIf { it.endsWith(".apps.googleusercontent.com") }
 }
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -72,16 +79,28 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
+    firebaseAuth: FirebaseAuth?,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    onAuthError: (String) -> Unit = {}
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val auth = firebaseAuth ?: run {
+        onUnauthenticated()
+        onAuthError(FIREBASE_ANDROID_SETUP_MESSAGE)
+        return
+    }
+
+    // A persisted Firebase session remains usable even if the Google picker configuration
+    // is temporarily unavailable, so check it before requiring a new Google ID token.
+    if (auth.currentUser != null) {
         onAuthSuccess()
         return
     }
+
     val clientId = getGoogleWebClientId(context) ?: run {
         onUnauthenticated()
+        onAuthError(GOOGLE_OAUTH_SETUP_MESSAGE)
         return
     }
     val googleIdOption = GetGoogleIdOption.Builder()
@@ -95,10 +114,12 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(context, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val credential = credentialManager.getCredential(context, request).credential
+            if (credential is CustomCredential &&
+                credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -106,6 +127,8 @@ fun attemptAutoSignIn(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            // No previously-authorized account is a normal result. Let the user choose
+            // an account with the explicit Sign in with Google button instead.
             onUnauthenticated()
         }
     }
@@ -113,6 +136,7 @@ fun attemptAutoSignIn(
 
 @Composable
 fun GoogleSignInButton(
+    firebaseAuth: FirebaseAuth?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -121,6 +145,7 @@ fun GoogleSignInButton(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
+    val signInConfigured = firebaseAuth != null && getGoogleWebClientId(context) != null
 
     Button(
         onClick = {
@@ -128,13 +153,14 @@ fun GoogleSignInButton(
             onGoogleSignInClicked(
                 context = context,
                 credentialManager = credentialManager,
+                firebaseAuth = firebaseAuth,
                 onAuthSuccess = {
                     isLoading = false
                     onAuthSuccess()
                 },
-                onAuthError = { msg ->
+                onAuthError = { message ->
                     isLoading = false
-                    onAuthError(msg)
+                    onAuthError(message)
                 },
                 scope = scope,
                 onAuthCancelled = {
@@ -142,7 +168,7 @@ fun GoogleSignInButton(
                 }
             )
         },
-        enabled = !isLoading,
+        enabled = !isLoading && signInConfigured,
         modifier = modifier.testTag("google_signin_button")
     ) {
         if (isLoading) {
@@ -162,13 +188,18 @@ fun GoogleSignInButton(
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
+    firebaseAuth: FirebaseAuth?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    val auth = firebaseAuth ?: run {
+        onAuthError(FIREBASE_ANDROID_SETUP_MESSAGE)
+        return
+    }
     val clientId = getGoogleWebClientId(context) ?: run {
-        onAuthError("Google Sign-In is not configured. Add a valid google-services.json with a Web OAuth client ID.")
+        onAuthError(GOOGLE_OAUTH_SETUP_MESSAGE)
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -178,31 +209,34 @@ fun onGoogleSignInClicked(
 
     scope.launch {
         try {
-            val activityContext = context as? Activity ?: run {
-                onAuthError("Unable to open sign-in sheet from current context.")
+            val activityContext = context.findActivity() ?: run {
+                onAuthError("Unable to open the Google sign-in sheet from this screen.")
                 return@launch
             }
-            val cred = credentialManager.getCredential(activityContext, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val credential = credentialManager.getCredential(activityContext, request).credential
+            if (credential is CustomCredential &&
+                credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type received.")
+                onAuthError("Google returned an unsupported credential type.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Log.i(TAG, "Google Sign-In was cancelled by the user.")
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            onAuthError(e.localizedMessage ?: "Google Sign-In failed. Check your connection and OAuth setup.")
         }
     }
 }
 
 fun signOutGoogleUser(
+    firebaseAuth: FirebaseAuth,
     credentialManager: CredentialManager,
     scope: CoroutineScope,
     onBeforeFirebaseSignOut: suspend () -> Unit = {},
@@ -214,11 +248,22 @@ fun signOutGoogleUser(
                 onBeforeFirebaseSignOut()
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                Log.w(TAG, "Failed to clear Google credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                firebaseAuth.signOut()
                 onSignOutComplete()
             }
+        }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (true) {
+        when (current) {
+            is Activity -> return current
+            is ContextWrapper -> current = current.baseContext
+            else -> return null
         }
     }
 }
