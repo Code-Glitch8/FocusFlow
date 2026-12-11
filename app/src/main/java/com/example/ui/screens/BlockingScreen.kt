@@ -100,6 +100,7 @@ import com.example.ui.components.AppGuardBar
 import com.example.ui.components.CatalogAppIcon
 import com.example.ui.components.FocusFlowCard
 import com.example.ui.components.SectionHeader
+import kotlinx.coroutines.delay
 
 /**
  * Returns every installed app that exposes a launcher entry point.
