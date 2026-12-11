@@ -95,6 +95,7 @@ import com.example.model.ShortsMode
 import com.example.model.YouTubeDetectionResult
 import com.example.nativebridge.ShieldStateBridge
 import com.example.nativebridge.DigitalLimitsStore
+import com.example.nativebridge.DigitalLimitsCapsuleManager
 import com.example.ui.FocusFlowUiState
 import com.example.ui.components.AppGuardBar
 import com.example.ui.components.CatalogAppIcon
@@ -479,7 +480,7 @@ fun BlockingScreen(
 
             // Daily shared app-group budgets and a separate Shorts counter.
             item {
-                DailyLimitsCard(context = context, apps = completeCatalog)
+                DailyLimitsCard(context = context, apps = completeCatalog, overlayGranted = state.permissionHealth.overlayGranted)
             }
 
             // Strict Allowlist Mode
@@ -1056,12 +1057,13 @@ fun DetectorTestScreen(
 
 
 @Composable
-private fun DailyLimitsCard(context: Context, apps: List<CatalogApp>) {
+private fun DailyLimitsCard(context: Context, apps: List<CatalogApp>, overlayGranted: Boolean) {
     var groups by remember { mutableStateOf(DigitalLimitsStore.groups(context)) }
     var shorts by remember { mutableStateOf(DigitalLimitsStore.shortsStatus(context)) }
     var shortsEnabled by remember { mutableStateOf(shorts.enabled) }
     var shortsLimitText by remember { mutableStateOf(shorts.limit.toString()) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var capsuleEnabled by remember { mutableStateOf(DigitalLimitsStore.capsuleEnabled(context)) }
 
     var showEditor by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -1234,6 +1236,27 @@ private fun DailyLimitsCard(context: Context, apps: List<CatalogApp>) {
                     }
                 }
             ) { Text("Save") }
+        }
+        androidx.compose.material3.HorizontalDivider()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Show floating FocusFlow capsule", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (overlayGranted) "A small pill near the top of the screen shows the active app limit or Shorts count. This is FocusFlow's overlay, not realme's native Mini Capsule."
+                    else "Requires Display over other apps permission. Standard notifications remain available as a fallback.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = capsuleEnabled,
+                onCheckedChange = { enabled ->
+                    capsuleEnabled = enabled
+                    DigitalLimitsStore.setCapsuleEnabled(context, enabled)
+                    if (!enabled) DigitalLimitsCapsuleManager.hide(context)
+                    else if (!overlayGranted) ShieldStateBridge.openOverlaySettings(context)
+                }
+            )
         }
         statusMessage?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

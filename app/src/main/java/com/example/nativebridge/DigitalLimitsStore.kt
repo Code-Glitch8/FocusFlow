@@ -47,6 +47,7 @@ object DigitalLimitsStore {
     private const val KEY_GROUPS = "groups_json"
     private const val KEY_SHORTS_ENABLED = "shorts_enabled"
     private const val KEY_SHORTS_LIMIT = "shorts_limit"
+    private const val KEY_CAPSULE_ENABLED = "capsule_enabled"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -148,6 +149,13 @@ object DigitalLimitsStore {
         val next = (used + deltaMs.coerceAtMost(5_000L)).coerceAtMost(group.dailyLimitMs)
         p.edit().putLong(key, next).apply()
         return AppLimitStatus(group, next, (group.dailyLimitMs - next).coerceAtLeast(0L), next >= group.dailyLimitMs)
+    }
+
+    fun capsuleEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CAPSULE_ENABLED, true)
+
+    fun setCapsuleEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CAPSULE_ENABLED, enabled).apply()
     }
 
     fun shortsStatus(context: Context): ShortsLimitStatus {

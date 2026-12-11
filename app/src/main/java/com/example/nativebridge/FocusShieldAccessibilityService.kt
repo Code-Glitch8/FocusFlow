@@ -34,6 +34,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             val delta = (now - lastUsageTickElapsed).coerceIn(0L, 1_500L)
             lastUsageTickElapsed = now
             val pkg = foregroundPackage
+            if (pkg != null) DigitalLimitsCapsuleManager.sync(this@FocusShieldAccessibilityService, pkg)
             val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (pkg != null && power?.isInteractive == true &&
                 !BlockPolicy.isEssentialOrLauncher(this@FocusShieldAccessibilityService, pkg)
@@ -73,6 +74,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         foregroundPackage = pkg
+        DigitalLimitsCapsuleManager.sync(this, pkg)
         val snapshot = ShieldStateBridge.policy.value
 
         // Never evaluate or block home screen launchers, virtual keyboards, or system essentials
@@ -242,6 +244,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         usageHandler.removeCallbacks(usageTicker)
+        DigitalLimitsCapsuleManager.hide(this)
         if (wasMutedForShorts) {
             unmuteMediaAudio()
             wasMutedForShorts = false
