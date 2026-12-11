@@ -105,11 +105,20 @@
         <activity
             android:name=".nativebridge.QuickVoiceFocusActivity"
             android:excludeFromRecents="true"
-            android:exported="false"
+            android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/Theme.FocusFlow.TranslucentDialog"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <!-- Gemini/assistant handoff: focusflow://start?plan=... opens a prefilled plan.
+                 The user reviews and confirms the session inside FocusFlow. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="focusflow" android:host="start" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".nativebridge.FocusFlowWidgetConfigActivity"

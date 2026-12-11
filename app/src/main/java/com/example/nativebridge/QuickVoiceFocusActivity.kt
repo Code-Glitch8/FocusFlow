@@ -92,13 +92,17 @@ class QuickVoiceFocusActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         voiceManager = VoiceInputManager(applicationContext)
 
-        val autoListen = intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, true) ?: true
+        val initialPlan = if (intent?.data?.scheme == "focusflow" && intent.data?.host == "start") {
+            intent.data?.getQueryParameter("plan").orEmpty().take(2_000)
+        } else ""
+        val autoListen = initialPlan.isBlank() && (intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, true) ?: true)
 
         setContent {
             FocusFlowTheme {
                 QuickVoiceFocusPopup(
                     voiceManager = voiceManager,
                     autoListenOnLaunch = autoListen,
+                    initialPlan = initialPlan,
                     onSessionStartedAndClose = {
                         finish()
                     },
@@ -128,6 +132,7 @@ class QuickVoiceFocusActivity : ComponentActivity() {
 private fun QuickVoiceFocusPopup(
     voiceManager: VoiceInputManager,
     autoListenOnLaunch: Boolean,
+    initialPlan: String,
     onSessionStartedAndClose: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -135,7 +140,7 @@ private fun QuickVoiceFocusPopup(
     val scope = rememberCoroutineScope()
 
     var listening by remember { mutableStateOf(false) }
-    var transcript by remember { mutableStateOf("") }
+    var transcript by remember { mutableStateOf(initialPlan) }
     var partialText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -246,6 +251,10 @@ private fun QuickVoiceFocusPopup(
                 needsDurationConfirm = true
             }
         }
+    }
+
+    LaunchedEffect(initialPlan) {
+        if (initialPlan.isNotBlank()) analyzeTranscript(initialPlan, triggerAutoStart = false)
     }
 
     fun beginListening() {
