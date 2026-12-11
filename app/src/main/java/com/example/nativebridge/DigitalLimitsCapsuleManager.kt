@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import com.example.domain.BlockPolicy
 
 /**
  * Optional FocusFlow-owned floating pill. It cannot become the proprietary realme Mini Capsule;
