@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,6 +85,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.local.BreakConfigEntity
 import com.example.domain.YouTubeUiClassifier
 import com.example.model.AppCategory
+import com.example.model.CatalogApp
 import com.example.model.AppSettings
 import com.example.model.ShortsMode
 import com.example.model.YouTubeDetectionResult
@@ -92,6 +95,40 @@ import com.example.ui.components.AppGuardBar
 import com.example.ui.components.CatalogAppIcon
 import com.example.ui.components.FocusFlowCard
 import com.example.ui.components.SectionHeader
+
+/**
+ * Returns every installed app that exposes a launcher entry point.
+ *
+ * The manifest declares a launcher-intent <queries> entry, so this works with
+ * Android package visibility without requesting the restricted QUERY_ALL_PACKAGES
+ * permission. Apps without a launcher icon are intentionally excluded because
+ * they are not normal user-launchable targets for the blocking list.
+ */
+private fun loadInstalledLauncherApps(context: Context): List<CatalogApp> {
+    val pm = context.packageManager
+    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return runCatching {
+        pm.queryIntentActivities(launcherIntent, 0)
+            .mapNotNull { resolveInfo ->
+                val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
+                val packageName = activityInfo.packageName
+                if (packageName == context.packageName) return@mapNotNull null
+                val label = runCatching {
+                    activityInfo.applicationInfo.loadLabel(pm).toString()
+                }.getOrDefault(packageName.substringAfterLast('.'))
+                val key = packageName.lowercase()
+                val category = when {
+                    listOf("roblox", "supercell", "minecraft", "game").any(key::contains) -> AppCategory.GAME
+                    listOf("youtube", "netflix", "spotify", "primevideo", "disney", "hotstar", "twitch").any(key::contains) -> AppCategory.ENTERTAINMENT
+                    listOf("instagram", "facebook", "snapchat", "twitter", "reddit", "discord", "telegram", "whatsapp", "threads").any(key::contains) -> AppCategory.SOCIAL
+                    else -> AppCategory.CUSTOM
+                }
+                CatalogApp(packageName, label, category)
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }.getOrDefault(emptyList())
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -128,9 +165,28 @@ fun BlockingScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<AppCategory?>(null) }
     var showAddAppDialog by remember { mutableStateOf(false) }
+    var installedLauncherApps by remember { mutableStateOf(loadInstalledLauncherApps(context)) }
 
-    val filteredCatalog = remember(state.allCatalogApps, searchQuery, selectedCategory) {
-        state.allCatalogApps.filter { app ->
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshPermissions()
+                installedLauncherApps = loadInstalledLauncherApps(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val completeCatalog = remember(state.allCatalogApps, installedLauncherApps) {
+        val merged = linkedMapOf<String, CatalogApp>()
+        state.allCatalogApps.forEach { merged[it.packageName] = it }
+        installedLauncherApps.forEach { app -> merged.putIfAbsent(app.packageName, app) }
+        merged.values.sortedBy { it.label.lowercase() }
+    }
+
+    val filteredCatalog = remember(completeCatalog, searchQuery, selectedCategory) {
+        completeCatalog.filter { app ->
             (selectedCategory == null || app.category == selectedCategory) &&
                 (searchQuery.isBlank() || app.label.contains(searchQuery, ignoreCase = true) ||
                     app.packageName.contains(searchQuery, ignoreCase = true))
