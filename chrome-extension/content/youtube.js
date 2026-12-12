@@ -42,7 +42,28 @@
     styleNode.textContent = `${hideShorts}${hideHome}`;
   }
 
-  async function countShortView() {\n    if (!location.pathname.startsWith("/shorts/")) { lastShortFingerprint = ""; return; }\n    const fingerprint = location.pathname + location.search;\n    if (fingerprint === lastShortFingerprint) return;\n    lastShortFingerprint = fingerprint;\n    try {\n      const data = await chrome.storage.local.get(STORE_KEY);\n      const workspace = data[STORE_KEY];\n      if (!workspace?.settings?.shortsDailyLimitEnabled) return;\n      const day = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.settings.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());\n      const local = day === workspace.settings.shortsCountDay ? Number(workspace.settings.shortsDailyCount || 0) : 0;\n      const other = Number(workspace.settings.cloudOtherShortsCount || 0);\n      if (local + other >= Number(workspace.settings.shortsDailyLimit || 20)) { location.replace("https://www.youtube.com/"); return; }\n      chrome.runtime.sendMessage({ type: "COUNT_SHORTS_VIEW" }, response => {\n        if (chrome.runtime.lastError) return;\n        if (response?.exhausted && Number(response.count) > Number(response.limit)) location.replace("https://www.youtube.com/");\n        void refresh();\n      });\n    } catch { /* Extension may be updating or storage is unavailable. */ }\n  }\n\n  async function refresh() {
+  async function countShortView() {
+    if (!location.pathname.startsWith("/shorts/")) { lastShortFingerprint = ""; return; }
+    const fingerprint = location.pathname + location.search;
+    if (fingerprint === lastShortFingerprint) return;
+    lastShortFingerprint = fingerprint;
+    try {
+      const data = await chrome.storage.local.get(STORE_KEY);
+      const workspace = data[STORE_KEY];
+      if (!workspace?.settings?.shortsDailyLimitEnabled) return;
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.settings.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const local = day === workspace.settings.shortsCountDay ? Number(workspace.settings.shortsDailyCount || 0) : 0;
+      const other = Number(workspace.settings.cloudOtherShortsCount || 0);
+      if (local + other >= Number(workspace.settings.shortsDailyLimit || 20)) { location.replace("https://www.youtube.com/"); return; }
+      chrome.runtime.sendMessage({ type: "COUNT_SHORTS_VIEW" }, response => {
+        if (chrome.runtime.lastError) return;
+        if (response?.exhausted && Number(response.count) > Number(response.limit)) location.replace("https://www.youtube.com/");
+        void refresh();
+      });
+    } catch { /* Extension may be updating or storage is unavailable. */ }
+  }
+
+  async function refresh() {
     try {
       const data = await chrome.storage.local.get(STORE_KEY);
       apply(data[STORE_KEY]);
