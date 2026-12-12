@@ -420,6 +420,11 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(ruleId);
       }
 
+      // Per-account app groups and daily device usage shared with the Android accessibility limit store.
+      match /digitalLimits/{document=**} {
+        allow read, write: if isOwner(userId);
+      }
+
       // Subcollection: preferences
       match /preferences/{prefId} {
         allow get: if isOwner(userId) && isValidId(prefId);
