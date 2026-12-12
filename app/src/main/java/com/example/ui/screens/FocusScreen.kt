@@ -440,13 +440,8 @@ fun FocusScreen(
         item {
             Spacer(Modifier.height(4.dp))
             OutlinedButton(
-                onClick = {
-                    if (active.strictMode && (time.remainingMs == null || time.remainingMs > 0L)) {
-                        showEmergencyExitDialog = true
-                    } else {
-                        onStopSession(false)
-                    }
-                },
+                onClick = { onStopSession(false) },
+                enabled = !active.strictMode || (time.remainingMs != null && time.remainingMs <= 0L),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -457,7 +452,7 @@ fun FocusScreen(
             ) {
                 Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (active.strictMode) "Emergency exit / Stop session" else "Finish & save session")
+                Text(if (active.strictMode && (time.remainingMs == null || time.remainingMs > 0L)) "Strict Focus locked until timer ends" else "Finish & save session")
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -546,14 +541,8 @@ fun FocusScreen(
             title = { Text("Strict shield active") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Type STOP to confirm ending this strict focus session early, or choose Finish to log completed work so far.")
-                    OutlinedTextField(
-                        value = confirmPhrase,
-                        onValueChange = { confirmPhrase = it },
-                        label = { Text("Type STOP") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("emergency_exit_input")
-                    )
+                    Text("Strict Focus cannot be ended early. Keep focusing until the timer completes.")
+
                 }
             },
             confirmButton = {
@@ -562,13 +551,13 @@ fun FocusScreen(
                         showEmergencyExitDialog = false
                         onStopSession(false)
                     },
-                    enabled = confirmPhrase.trim().equals("STOP", ignoreCase = true),
+                    enabled = false,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("emergency_exit_confirm")
                 ) { Text("End session") }
             },
             dismissButton = {
-                TextButton(onClick = { showEmergencyExitDialog = false }) { Text("Keep focusing") }
+                TextButton(onClick = { showEmergencyExitDialog = false }) { Text("Continue focus") }
             }
         )
     }
