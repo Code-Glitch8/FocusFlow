@@ -454,6 +454,9 @@ function renderShield() {
       <label class="row between"><span><strong>Skip YouTube Home feed</strong><small class="muted tiny" style="display:block">Redirects Home to Subscriptions during focus.</small></span><input class="toggle" type="checkbox" data-setting="skipYoutubeHomeFeed" ${workspace.settings.skipYoutubeHomeFeed ? "checked" : ""}></label>
       <div class="divider"></div>
       <div class="field"><label class="field-label">YouTube Shorts policy</label><select id="shortsMode" class="select"><option value="OFF" ${workspace.settings.blockYoutubeShorts === "OFF" ? "selected" : ""}>Off</option><option value="DURING_SESSIONS" ${workspace.settings.blockYoutubeShorts === "DURING_SESSIONS" ? "selected" : ""}>During focus sessions</option><option value="ALWAYS" ${workspace.settings.blockYoutubeShorts === "ALWAYS" ? "selected" : ""}>Always</option></select></div>
+      <div class="field"><label class="row between"><span><strong>Daily YouTube Shorts limit</strong><small class="muted tiny" style="display:block">Counts Shorts viewed and blocks Shorts when the shared daily cap is used.</small></span><input class="toggle" type="checkbox" data-setting="shortsDailyLimitEnabled" ${workspace.settings.shortsDailyLimitEnabled ? "checked" : ""}></label><label class="field-label">Shorts per day</label><input id="shortsDailyLimit" class="input" type="number" min="1" max="500" value="${Math.max(1, Number(workspace.settings.shortsDailyLimit || 20))}"></div>
+      <div class="divider"></div>
+      <div class="field"><label class="field-label">Website/app groups (JSON)</label><small class="muted tiny">Each group has id, name, dailyLimitMinutes, and hosts. Domains in one group share one daily allowance.</small><textarea id="appLimitGroupsJson" class="input" rows="7" spellcheck="false">${esc(JSON.stringify(workspace.settings.appLimitGroups || [], null, 2))}</textarea><button class="btn primary full" data-action="save-app-limit-groups">Save groups</button></div>
       <label class="row between"><span><strong>Keep blocked sites blocked during breaks</strong><small class="muted tiny" style="display:block">Enforce site blocklist even during earned breaks.</small></span><input class="toggle" type="checkbox" data-setting="blockSitesDuringBreaks" ${workspace.settings.blockSitesDuringBreaks ? "checked" : ""}></label>
       <div class="divider"></div>
       <label class="row between"><span><strong>Block YouTube completely</strong><small class="muted tiny" style="display:block">Block all YouTube pages during focus.</small></span><input class="toggle" type="checkbox" data-setting="blockYoutubeSite" ${workspace.settings.blockYoutubeSite ? "checked" : ""}></label>
@@ -737,6 +740,7 @@ async function startFocusForTask(task) {
 }
 
 async function startNewSession(options = {}) {
+  if (options.strictMode && options.mode === "OPEN_ENDED") { toast("Strict Focus needs a fixed timer. Turn Strict off or choose a timed session."); return; }
   if (activeSession()) throw new Error("Finish the current session first.");
   const session = await startFocus(workspace, options);
   await chrome.alarms.clear("focusflow-session-deadline");
@@ -754,11 +758,12 @@ async function startNewSession(options = {}) {
 async function finishActiveSession() {
   const session = activeSession();
   if (!session) return;
+  if (session.strictMode && !computeSession(session, Date.now()).isTimedFinished) { toast("Strict Focus cannot end early. The timer must complete first."); return; }
   const pending = workspace.sessionTasks.filter(t => t.sessionId === session.id && !t.completed).length;
-  const strictText = session.strictMode ? "Strict mode is on. Finishing early requires typing STOP." : "Choose how to record this focus session.";
-  showModal("End focus session?", `<p class="small muted">${esc(strictText)}</p><p class="small">${pending} session task(s) remain incomplete.</p><div class="field"><label class="field-label">Outcome</label><select id="sessionOutcome" class="select"><option value="COMPLETED">Completed</option><option value="ABANDONED">Abandoned early</option></select></div>${session.strictMode ? modalInput("confirmStop", "Type STOP to confirm", "STOP") : ""}`,
+  const strictText = session.strictMode ? "Strict Focus timer has completed. You can now save the session." : "Choose how to record this focus session.";
+  showModal("End focus session?", `<p class="small muted">${esc(strictText)}</p><p class="small">${pending} session task(s) remain incomplete.</p><div class="field"><label class="field-label">Outcome</label><select id="sessionOutcome" class="select"><option value="COMPLETED">Completed</option><option value="ABANDONED">Abandoned early</option></select></div>`,
     async root => {
-      if (session.strictMode && $("#confirmStop", root)?.value.trim() !== "STOP") throw new Error("Type STOP exactly to confirm exit.");
+
       const outcome = $("#sessionOutcome", root)?.value === "ABANDONED" ? "ABANDONED" : "COMPLETED";
       await finishSession(workspace, session, outcome);
       await chrome.alarms.clear("focusflow-session-deadline");
@@ -1585,6 +1590,7 @@ main.addEventListener("change", async event => {
     if (w) { w.enabled = target.checked; await persist(); render(); }
   }
   if (target.id === "shortsMode") { workspace.settings.blockYoutubeShorts = target.value; await persist(); render(); }
+  if (target.id === "shortsDailyLimit") { workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(target.value || 20))); await persist(); render(); }
   if (target.id === "themeSelect") { workspace.settings.theme = target.value; await persist(); render(); }
   if (target.id === "activeAiProvider") { workspace.activeProviderId = target.value || "LOCAL"; await persist({ sync: false }); render(); }
   if (target.id === "backupFile" && target.files?.[0]) {
@@ -1602,6 +1608,23 @@ main.addEventListener("change", async event => {
 
 app.addEventListener("click", async event => {
   const actionEl = event.target.closest("[data-action]");
+  if (actionEl?.dataset.action === "save-app-limit-groups") {
+    try {
+      const parsed = JSON.parse($("#appLimitGroupsJson").value || "[]");
+      if (!Array.isArray(parsed) || parsed.length > 30) throw new Error("Enter a JSON array of up to 30 groups.");
+      workspace.settings.appLimitGroups = parsed.map((g, i) => ({
+        id: String(g.id || makeId("webgroup")).slice(0, 80),
+        name: String(g.name || `Website group ${i + 1}`).slice(0, 60),
+        dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes || 60))),
+        hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase().replace(/^https?:\\/\\//, "").split("/")[0]).filter(Boolean))].slice(0, 100) : []
+      }));
+      await persist();
+      render();
+      toast("Website group limits saved and synced.");
+    } catch (error) { toast(error.message || "Invalid group JSON."); }
+    return;
+  }
+
   if (actionEl?.dataset.action === "save-breaks") {
     workspace.settings.defaultShortTasks = Math.max(1, Number($("#shortTasks").value || 1));
     workspace.settings.defaultShortMinutes = Math.max(1, Number($("#shortMinutes").value || 5));
