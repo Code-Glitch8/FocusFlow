@@ -304,7 +304,9 @@ export function buildPreferencesDoc(settings) {
     tasksForShortBreak: Math.max(1, Math.min(20, Math.round(Number(settings.defaultShortTasks || 1)))),
     shortBreakMinutes: Math.max(1, Math.min(60, Math.round(Number(settings.defaultShortMinutes || 5)))),
     tasksForLongBreak: Math.max(1, Math.min(30, Math.round(Number(settings.defaultLongTasks || 3)))),
-    longBreakMinutes: Math.max(1, Math.min(90, Math.round(Number(settings.defaultLongMinutes || 15))))
+    longBreakMinutes: Math.max(1, Math.min(90, Math.round(Number(settings.defaultLongMinutes || 15)))),
+    shortsDailyLimitEnabled: Boolean(settings.shortsDailyLimitEnabled),
+    shortsDailyLimit: Math.max(1, Math.min(500, Math.round(Number(settings.shortsDailyLimit || 20))))
   };
 }
 
@@ -497,6 +499,30 @@ export async function pushAndroidWorkspace(uid, workspace, cloud = {}) {
     )
   );
 
+  // Sync digital limit definitions and this browser's daily usage with the Android native store.
+  const digitalDeviceId = workspace.settings.digitalLimitsDeviceId || makeId("chrome-device");
+  workspace.settings.digitalLimitsDeviceId = digitalDeviceId;
+  const digitalDay = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.settings.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const dailyUsage = workspace.settings.appLimitUsageByDay?.[digitalDay] || {};
+  const shortsCount = digitalDay === workspace.settings.shortsCountDay ? Number(workspace.settings.shortsDailyCount || 0) : 0;
+  const chromeGroupsJson = JSON.stringify((workspace.settings.appLimitGroups || []).slice(0, 30).map(g => ({
+    id: String(g.id || makeId("group")).slice(0, 80),
+    name: String(g.name || "Website group").slice(0, 60),
+    dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes || 60))),
+    hosts: Array.isArray(g.hosts) ? g.hosts.map(h => String(h).trim().toLowerCase()).filter(Boolean).slice(0, 100) : []
+  })));
+  jobs.push(patchDocument(`users/${uid}/digitalLimits/config`, {
+    chromeGroupsJson,
+    shortsEnabled: Boolean(workspace.settings.shortsDailyLimitEnabled),
+    shortsLimit: Math.max(1, Math.min(500, Number(workspace.settings.shortsDailyLimit || 20))),
+    updatedAtMs: Date.now()
+  }));
+  jobs.push(patchDocument(`users/${uid}/digitalLimits/usage/${digitalDay}/devices/${digitalDeviceId}`, {
+    deviceId: digitalDeviceId,
+    day: digitalDay,
+    usageJson: JSON.stringify({ shortsCount, ...Object.fromEntries(Object.entries(dailyUsage).map(([id, value]) => [`chrome_${id}`, Number(value || 0)])) }),
+    updatedAtMs: Date.now()
+  }));
   await Promise.all(jobs);
 
   // Refresh known synced ID sets for future remote-delete tracking
@@ -976,6 +1002,8 @@ export function mergeAndroidSnapshot(workspace, cloud) {
     if (p.shortBreakMinutes != null) workspace.settings.defaultShortMinutes = Number(p.shortBreakMinutes);
     if (p.tasksForLongBreak != null) workspace.settings.defaultLongTasks = Number(p.tasksForLongBreak);
     if (p.longBreakMinutes != null) workspace.settings.defaultLongMinutes = Number(p.longBreakMinutes);
+    if (p.shortsDailyLimitEnabled !== undefined) workspace.settings.shortsDailyLimitEnabled = Boolean(p.shortsDailyLimitEnabled);
+    if (p.shortsDailyLimit != null) workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(p.shortsDailyLimit)));
   }
   return workspace;
 }
