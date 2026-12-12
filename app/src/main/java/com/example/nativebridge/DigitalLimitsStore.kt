@@ -18,6 +18,7 @@ import java.util.UUID
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -165,8 +166,8 @@ object DigitalLimitsStore {
         if (used >= group.dailyLimitMs) return AppLimitStatus(group, used, 0L, true)
         val nextLocal = (localUsed + deltaMs.coerceAtMost(5_000L)).coerceAtMost((group.dailyLimitMs - otherDevices).coerceAtLeast(0L))
         p.edit().putLong(key, nextLocal).apply()
-        syncCloud(context)
         val nextUsed = (nextLocal + otherDevices).coerceAtMost(group.dailyLimitMs)
+        if (nextUsed >= group.dailyLimitMs || nextLocal / 60_000L != localUsed / 60_000L) syncCloud(context)
         return AppLimitStatus(group, nextUsed, (group.dailyLimitMs - nextUsed).coerceAtLeast(0L), nextUsed >= group.dailyLimitMs)
     }
 
@@ -235,7 +236,7 @@ object DigitalLimitsStore {
                         "shortsLimit" to p.getInt(KEY_SHORTS_LIMIT, 20).coerceIn(1, 500),
                         "updatedAtMs" to maxOf(localUpdated, System.currentTimeMillis())
                     )
-                    configRef.set(config).await()
+                    configRef.set(config, SetOptions.merge()).await()
                     p.edit().putLong(KEY_CONFIG_UPDATED, config["updatedAtMs"] as Long).apply()
                 }
                 val day = todayKey()
