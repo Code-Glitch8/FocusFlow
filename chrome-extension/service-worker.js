@@ -7,6 +7,7 @@ import { generateSessionSummaryWithMeta } from "./lib/ai.js";
 
 const SESSION_ALARM = "focusflow-session-deadline";
 const BREAK_ALARM = "focusflow-break-deadline";
+const DIGITAL_LIMIT_ALARM = "focusflow-digital-limit-minute";
 
 async function configurePanel() {
   if (chrome.sidePanel?.setPanelBehavior) {
@@ -16,6 +17,8 @@ async function configurePanel() {
 
 async function restoreAlarms() {
   const workspace = await loadWorkspace();
+  if ((workspace.settings.appLimitGroups || []).length) await chrome.alarms.create(DIGITAL_LIMIT_ALARM, { periodInMinutes: 1 });
+  else await chrome.alarms.clear(DIGITAL_LIMIT_ALARM);
   const session = workspace.sessions.find(s => s.id === workspace.activeSessionId && s.status === "ACTIVE");
   if (!session) {
     await chrome.alarms.clear(SESSION_ALARM);
@@ -64,6 +67,35 @@ async function restoreAlarms() {
   await syncShieldState();
 }
 
+async function recordActiveWebsiteMinute(workspace) {
+  const win = await chrome.windows.getLastFocused().catch(() => null);
+  if (!win?.focused) return;
+  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const tab = tabs[0];
+  if (!tab?.url || !/^https?:/.test(tab.url)) return;
+  const hostname = new URL(tab.url).hostname.toLowerCase();
+  const groups = (workspace.settings.appLimitGroups || []).slice(0, 30);
+  const group = groups.find(g => (g.hosts || []).some(raw => {
+    const host = String(raw).toLowerCase().replace(/^https?:\\/\\//, "").split("/")[0].replace(/^\\*\\./, "");
+    return host && (hostname === host || hostname.endsWith("." + host));
+  }));
+  if (!group) return;
+  const timezone = workspace.settings.timezone || "Asia/Kolkata";
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  workspace.settings.appLimitUsageByDay ||= {};
+  workspace.settings.appLimitUsageByDay[day] ||= {};
+  const localMinutes = Math.max(0, Number(workspace.settings.appLimitUsageByDay[day][group.id] || 0));
+  workspace.settings.appLimitUsageByDay[day][group.id] = localMinutes + 1;
+  await saveWorkspace(workspace);
+  const otherMinutes = Math.max(0, Number(workspace.settings.cloudOtherAppLimitUsageByDay?.[day]?.[group.id] || 0));
+  const limit = Math.max(1, Math.min(1440, Number(group.dailyLimitMinutes || 60)));
+  if (localMinutes + 1 + otherMinutes >= limit) {
+    const blockedUrl = `${chrome.runtime.getURL("blocked.html")}?url=${encodeURIComponent(tab.url)}&reason=${encodeURIComponent(`Daily group limit reached: ${group.name || "Website group"}`)}`;
+    await chrome.tabs.update(tab.id, { url: blockedUrl }).catch(() => {});
+    await notify("Daily website limit reached", `${group.name || "Website group"} is blocked until tomorrow.`);
+  }
+}
+
 async function notify(title, message) {
   await chrome.notifications.create(`ff-${Date.now()}`, {
     type: "basic",
@@ -96,6 +128,7 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.alarms.onAlarm.addListener(async alarm => {
   const workspace = await loadWorkspace();
+  if (alarm.name === DIGITAL_LIMIT_ALARM) { await recordActiveWebsiteMinute(workspace); return; }
   const session = workspace.sessions.find(s => s.id === workspace.activeSessionId && s.status === "ACTIVE");
   if (!session) return restoreAlarms();
   if (alarm.name === BREAK_ALARM && session.breakEndsAt && Date.now() >= session.breakEndsAt) {
@@ -148,6 +181,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (sender.tab?.id != null) await chrome.sidePanel.open({ tabId: sender.tab.id });
         else await chrome.tabs.create({ url: chrome.runtime.getURL("sidepanel.html") });
         return { ok: true };
+      }
+      case "COUNT_SHORTS_VIEW": {
+        const timezone = workspace.settings.timezone || "Asia/Kolkata";
+        const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        if (workspace.settings.shortsCountDay !== day) { workspace.settings.shortsCountDay = day; workspace.settings.shortsDailyCount = 0; }
+        workspace.settings.shortsDailyCount = Math.max(0, Number(workspace.settings.shortsDailyCount || 0)) + 1;
+        await saveWorkspace(workspace);
+        const limit = Math.max(1, Math.min(500, Number(workspace.settings.shortsDailyLimit || 20)));
+        const total = Number(workspace.settings.shortsDailyCount || 0) + Number(workspace.settings.cloudOtherShortsCount || 0);
+        return { ok: true, count: total, limit, exhausted: Boolean(workspace.settings.shortsDailyLimitEnabled && total >= limit) };
       }
       case "CHECK_URL": {
         const workspace = await loadWorkspace();
