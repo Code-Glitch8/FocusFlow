@@ -15,6 +15,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 data class AppLimitGroup(
     val id: String,
@@ -48,6 +56,9 @@ object DigitalLimitsStore {
     private const val KEY_SHORTS_ENABLED = "shorts_enabled"
     private const val KEY_SHORTS_LIMIT = "shorts_limit"
     private const val KEY_CAPSULE_ENABLED = "capsule_enabled"
+    private const val KEY_DEVICE_ID = "device_id"
+    private const val KEY_CONFIG_UPDATED = "config_updated_at"
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -93,13 +104,17 @@ object DigitalLimitsStore {
                     .put("packages", packages)
             )
         }
-        prefs(context).edit().putString(KEY_GROUPS, array.toString()).apply()
+        prefs(context).edit().putString(KEY_GROUPS, array.toString()).putLong(KEY_CONFIG_UPDATED, System.currentTimeMillis()).apply()
+        syncCloud(context)
     }
 
     private fun usageKey(groupId: String, date: String = todayKey()) = "usage_${date}_${groupId}"
 
     fun status(context: Context, group: AppLimitGroup, nowMs: Long = System.currentTimeMillis()): AppLimitStatus {
-        val used = prefs(context).getLong(usageKey(group.id, todayKey(nowMs)), 0L).coerceAtLeast(0L)
+        val day = todayKey(nowMs)
+        val localUsed = prefs(context).getLong(usageKey(group.id, day), 0L).coerceAtLeast(0L)
+        val otherDevices = prefs(context).getLong("cloud_other_${day}_${group.id}", 0L).coerceAtLeast(0L)
+        val used = (localUsed + otherDevices).coerceAtMost(group.dailyLimitMs)
         val remaining = (group.dailyLimitMs - used).coerceAtLeast(0L)
         return AppLimitStatus(group, used, remaining, used >= group.dailyLimitMs)
     }
@@ -144,11 +159,15 @@ object DigitalLimitsStore {
         val group = groups(context).firstOrNull { packageName in it.packages } ?: return null
         val p = prefs(context)
         val key = usageKey(group.id)
-        val used = p.getLong(key, 0L).coerceAtLeast(0L)
+        val localUsed = p.getLong(key, 0L).coerceAtLeast(0L)
+        val otherDevices = p.getLong("cloud_other_${todayKey()}_${group.id}", 0L).coerceAtLeast(0L)
+        val used = (localUsed + otherDevices).coerceAtMost(group.dailyLimitMs)
         if (used >= group.dailyLimitMs) return AppLimitStatus(group, used, 0L, true)
-        val next = (used + deltaMs.coerceAtMost(5_000L)).coerceAtMost(group.dailyLimitMs)
-        p.edit().putLong(key, next).apply()
-        return AppLimitStatus(group, next, (group.dailyLimitMs - next).coerceAtLeast(0L), next >= group.dailyLimitMs)
+        val nextLocal = (localUsed + deltaMs.coerceAtMost(5_000L)).coerceAtMost((group.dailyLimitMs - otherDevices).coerceAtLeast(0L))
+        p.edit().putLong(key, nextLocal).apply()
+        syncCloud(context)
+        val nextUsed = (nextLocal + otherDevices).coerceAtMost(group.dailyLimitMs)
+        return AppLimitStatus(group, nextUsed, (group.dailyLimitMs - nextUsed).coerceAtLeast(0L), nextUsed >= group.dailyLimitMs)
     }
 
     fun capsuleEnabled(context: Context): Boolean =
@@ -162,7 +181,10 @@ object DigitalLimitsStore {
         val p = prefs(context)
         val enabled = p.getBoolean(KEY_SHORTS_ENABLED, false)
         val limit = p.getInt(KEY_SHORTS_LIMIT, 20).coerceIn(1, 500)
-        val count = p.getInt("shorts_count_${todayKey()}", 0).coerceAtLeast(0)
+        val day = todayKey()
+        val localCount = p.getInt("shorts_count_$day", 0).coerceAtLeast(0)
+        val otherDevices = p.getInt("cloud_other_shorts_$day", 0).coerceAtLeast(0)
+        val count = (localCount + otherDevices).coerceAtMost(limit)
         return ShortsLimitStatus(enabled, limit, count, enabled && count >= limit)
     }
 
@@ -170,16 +192,77 @@ object DigitalLimitsStore {
         val p = prefs(context)
         val current = shortsStatus(context)
         if (current.enabled && current.exhausted && (limit > current.limit || !enabled)) return false
-        p.edit().putBoolean(KEY_SHORTS_ENABLED, enabled).putInt(KEY_SHORTS_LIMIT, limit.coerceIn(1, 500)).apply()
+        p.edit().putBoolean(KEY_SHORTS_ENABLED, enabled).putInt(KEY_SHORTS_LIMIT, limit.coerceIn(1, 500)).putLong(KEY_CONFIG_UPDATED, System.currentTimeMillis()).apply()
+        syncCloud(context)
         return true
     }
 
     fun recordShort(context: Context): ShortsLimitStatus {
         val current = shortsStatus(context)
         if (!current.enabled || current.exhausted) return current
-        val next = (current.count + 1).coerceAtMost(current.limit)
-        prefs(context).edit().putInt("shorts_count_${todayKey()}", next).apply()
+        val day = todayKey()
+        val localCount = prefs(context).getInt("shorts_count_$day", 0).coerceAtLeast(0)
+        val otherDevices = prefs(context).getInt("cloud_other_shorts_$day", 0).coerceAtLeast(0)
+        val nextLocal = (localCount + 1).coerceAtMost((current.limit - otherDevices).coerceAtLeast(0))
+        prefs(context).edit().putInt("shorts_count_$day", nextLocal).apply()
+        syncCloud(context)
+        val next = (nextLocal + otherDevices).coerceAtMost(current.limit)
         return current.copy(count = next, exhausted = next >= current.limit)
+    }
+
+    /** Sync config and per-device daily counters under the signed-in Firebase UID. */
+    fun syncCloud(context: Context) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        syncScope.launch {
+            runCatching {
+                val p = prefs(context)
+                val db = FirebaseFirestore.getInstance()
+                val root = db.collection("users").document(uid).collection("digitalLimits")
+                val configRef = root.document("config")
+                val localUpdated = p.getLong(KEY_CONFIG_UPDATED, 0L)
+                val remoteConfig = configRef.get().await()
+                val remoteUpdated = remoteConfig.getLong("updatedAtMs") ?: 0L
+                if (remoteUpdated > localUpdated) {
+                    val groupsJson = remoteConfig.getString("groupsJson") ?: "[]"
+                    p.edit().putString(KEY_GROUPS, groupsJson)
+                        .putBoolean(KEY_SHORTS_ENABLED, remoteConfig.getBoolean("shortsEnabled") ?: false)
+                        .putInt(KEY_SHORTS_LIMIT, (remoteConfig.getLong("shortsLimit") ?: 20L).toInt().coerceIn(1, 500))
+                        .putLong(KEY_CONFIG_UPDATED, remoteUpdated).apply()
+                } else {
+                    val config = mapOf(
+                        "groupsJson" to (p.getString(KEY_GROUPS, "[]") ?: "[]"),
+                        "shortsEnabled" to p.getBoolean(KEY_SHORTS_ENABLED, false),
+                        "shortsLimit" to p.getInt(KEY_SHORTS_LIMIT, 20).coerceIn(1, 500),
+                        "updatedAtMs" to maxOf(localUpdated, System.currentTimeMillis())
+                    )
+                    configRef.set(config).await()
+                    p.edit().putLong(KEY_CONFIG_UPDATED, config["updatedAtMs"] as Long).apply()
+                }
+                val day = todayKey()
+                val device = p.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString()
+                    .also { p.edit().putString(KEY_DEVICE_ID, it).apply() }
+                val usage = JSONObject()
+                groups(context).forEach { g -> usage.put(g.id, p.getLong(usageKey(g.id, day), 0L).coerceAtLeast(0L)) }
+                usage.put("shortsCount", p.getInt("shorts_count_$day", 0).coerceAtLeast(0))
+                root.collection("usage").document(day).collection("devices").document(device).set(
+                    mapOf("deviceId" to device, "day" to day, "usageJson" to usage.toString(), "updatedAtMs" to System.currentTimeMillis())
+                ).await()
+                val docs = root.collection("usage").document(day).collection("devices").get().await()
+                val totals = mutableMapOf<String, Long>()
+                var shortsTotal = 0L
+                docs.documents.forEach { doc ->
+                    val data = runCatching { JSONObject(doc.getString("usageJson") ?: "{}") }.getOrDefault(JSONObject())
+                    groups(context).forEach { g -> totals[g.id] = (totals[g.id] ?: 0L) + data.optLong(g.id, 0L).coerceAtLeast(0L) }
+                    shortsTotal += data.optLong("shortsCount", 0L).coerceAtLeast(0L)
+                }
+                groups(context).forEach { g ->
+                    val local = p.getLong(usageKey(g.id, day), 0L).coerceAtLeast(0L)
+                    p.edit().putLong("cloud_other_${day}_${g.id}", ((totals[g.id] ?: 0L) - local).coerceAtLeast(0L)).apply()
+                }
+                val localShorts = p.getInt("shorts_count_$day", 0).coerceAtLeast(0)
+                p.edit().putInt("cloud_other_shorts_$day", (shortsTotal - localShorts).coerceAtLeast(0L).toInt()).apply()
+            }
+        }
     }
 
     fun postStatusNotification(context: Context) {
