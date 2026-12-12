@@ -321,7 +321,9 @@ export async function pullAndroidWorkspace(uid) {
     chapters,
     presets,
     shieldRules,
-    preferences
+    preferences,
+    digitalLimitsConfig,
+    digitalUsage
   ] = await Promise.all([
     listDocuments(`users/${uid}/studyTasks`),
     listDocuments(`users/${uid}/focusSessions`),
@@ -332,9 +334,11 @@ export async function pullAndroidWorkspace(uid) {
     listDocuments(`users/${uid}/chapters`),
     listDocuments(`users/${uid}/presets`),
     listDocuments(`users/${uid}/shieldRules`),
-    getDocument(`users/${uid}/preferences/workspace`)
+    getDocument(`users/${uid}/preferences/workspace`),
+    getDocument(`users/${uid}/digitalLimits/config`),
+    listDocuments(`users/${uid}/digitalLimits/usage/${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}/devices`)
   ]);
-  return { tasks, sessions, events, goals, widgets, subjects, chapters, presets, shieldRules, preferences };
+  return { tasks, sessions, events, goals, widgets, subjects, chapters, presets, shieldRules, preferences, digitalLimitsConfig, digitalUsage };
 }
 
 export async function pushAndroidWorkspace(uid, workspace, cloud = {}) {
@@ -546,6 +550,34 @@ export function mergeAndroidSnapshot(workspace, cloud) {
   workspace.syncedCloudIds ||= {};
   workspace.chapterMeta ||= {};
   workspace.chapterConfidence ||= {};
+  if (cloud.digitalLimitsConfig) {
+    const cfg = cloud.digitalLimitsConfig;
+    if (cfg.chromeGroupsJson) {
+      try { workspace.settings.appLimitGroups = JSON.parse(cfg.chromeGroupsJson).slice(0, 30); } catch { /* ignore malformed remote config */ }
+    }
+    if (cfg.shortsEnabled !== undefined) workspace.settings.shortsDailyLimitEnabled = Boolean(cfg.shortsEnabled);
+    if (cfg.shortsLimit != null) workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(cfg.shortsLimit)));
+  }
+  if (Array.isArray(cloud.digitalUsage)) {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.settings.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const ownDevice = workspace.settings.digitalLimitsDeviceId || "";
+    let otherShorts = 0;
+    const otherGroupUsage = {};
+    for (const doc of cloud.digitalUsage) {
+      if (String(doc.deviceId || "") === ownDevice) continue;
+      try {
+        const usage = JSON.parse(doc.usageJson || "{}");
+        otherShorts += Math.max(0, Number(usage.shortsCount || 0));
+        for (const [key, value] of Object.entries(usage)) {
+          if (key.startsWith("chrome_")) otherGroupUsage[key.slice(7)] = (otherGroupUsage[key.slice(7)] || 0) + Math.max(0, Number(value || 0));
+        }
+      } catch { /* ignore invalid usage records */ }
+    }
+    workspace.settings.cloudOtherShortsCount = otherShorts;
+    workspace.settings.cloudOtherAppLimitUsageByDay ||= {};
+    workspace.settings.cloudOtherAppLimitUsageByDay[today] = otherGroupUsage;
+  }
+
 
   // 1. Subjects (match by localId or built-in name)
   if (Array.isArray(cloud.subjects)) {
