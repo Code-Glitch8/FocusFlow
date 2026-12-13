@@ -186,6 +186,8 @@ service cloud.firestore {
              (!('shortBreakMinutes' in data) || (data.shortBreakMinutes is int && data.shortBreakMinutes >= 1 && data.shortBreakMinutes <= 60)) &&
              (!('tasksForLongBreak' in data) || (data.tasksForLongBreak is int && data.tasksForLongBreak >= 1 && data.tasksForLongBreak <= 30)) &&
              (!('longBreakMinutes' in data) || (data.longBreakMinutes is int && data.longBreakMinutes >= 1 && data.longBreakMinutes <= 90)) &&
+             (!('pwLectureOneDurationMinutes' in data) || (data.pwLectureOneDurationMinutes is int && data.pwLectureOneDurationMinutes >= 30 && data.pwLectureOneDurationMinutes <= 135)) &&
+             (!('pwLectureTwoDurationMinutes' in data) || (data.pwLectureTwoDurationMinutes is int && data.pwLectureTwoDurationMinutes >= 30 && data.pwLectureTwoDurationMinutes <= 135)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -438,14 +440,14 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(prefId) &&
                          incoming().keys().hasAll(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'blockYoutubeApp', 'blockYoutubeAppDuringBreaks', 'skipYoutubeHomeFeed', 'blockAllExceptAllowed', 'autoLaunchSnapGpt', 'snapGptPackage', 'earnedBreaksEnabled', 'tasksForShortBreak', 'shortBreakMinutes', 'tasksForLongBreak', 'longBreakMinutes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'blockYoutubeApp', 'blockYoutubeAppDuringBreaks', 'skipYoutubeHomeFeed', 'blockAllExceptAllowed', 'autoLaunchSnapGpt', 'snapGptPackage', 'earnedBreaksEnabled', 'tasksForShortBreak', 'shortBreakMinutes', 'tasksForLongBreak', 'longBreakMinutes', 'pwLectureOneDurationMinutes', 'pwLectureTwoDurationMinutes', 'createdAt', 'updatedAt']) &&
                          isValidPreferences(incoming());
 
         allow update: if isOwner(userId) &&
                          isValidId(prefId) &&
                          isValidPreferences(incoming()) &&
                          incoming().createdAt == existing().createdAt && (
-                           incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'blockYoutubeApp', 'blockYoutubeAppDuringBreaks', 'skipYoutubeHomeFeed', 'blockAllExceptAllowed', 'autoLaunchSnapGpt', 'snapGptPackage', 'earnedBreaksEnabled', 'tasksForShortBreak', 'shortBreakMinutes', 'tasksForLongBreak', 'longBreakMinutes', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'strictDefault', 'assistantBubbleEnabled', 'autoSummaryEnabled', 'voiceOfflineOnly', 'blockYoutubeShorts', 'blockYoutubeApp', 'blockYoutubeAppDuringBreaks', 'skipYoutubeHomeFeed', 'blockAllExceptAllowed', 'autoLaunchSnapGpt', 'snapGptPackage', 'earnedBreaksEnabled', 'tasksForShortBreak', 'shortBreakMinutes', 'tasksForLongBreak', 'longBreakMinutes', 'pwLectureOneDurationMinutes', 'pwLectureTwoDurationMinutes', 'updatedAt'])
                          );
 
         allow delete: if isOwner(userId) && isValidId(prefId);
