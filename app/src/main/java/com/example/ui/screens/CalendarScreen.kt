@@ -447,6 +447,18 @@ fun CalendarScreen(
                                     )
                                 }
                             }
+                            isProtected && event.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS -> {
+                                Button(
+                                    onClick = { onStartStudyTaskEvent(event) },
+                                    modifier = Modifier.height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Complete Lecture", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                }
+                            }
                             isProtected -> {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
