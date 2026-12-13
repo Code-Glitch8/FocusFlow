@@ -1158,7 +1158,9 @@ class CloudWorkspaceCoordinator(
             skipYoutubeHomeFeed = cp.skipYoutubeHomeFeed,
             blockAllExceptAllowed = cp.blockAllExceptAllowed,
             autoLaunchSnapGpt = cp.autoLaunchSnapGpt,
-            snapGptPackage = cp.snapGptPackage.ifBlank { current.snapGptPackage }
+            snapGptPackage = cp.snapGptPackage.ifBlank { current.snapGptPackage },
+            pwLectureOneDurationMinutes = cp.pwLectureOneDurationMinutes.toInt().coerceIn(30, 135),
+            pwLectureTwoDurationMinutes = cp.pwLectureTwoDurationMinutes.toInt().coerceIn(30, 135)
         )
         if (next != current) {
             localRepo.updateSettings { next }
