@@ -76,7 +76,7 @@ async function recordActiveWebsiteMinute(workspace) {
   const hostname = new URL(tab.url).hostname.toLowerCase();
   const groups = (workspace.settings.appLimitGroups || []).slice(0, 30);
   const group = groups.find(g => (g.hosts || []).some(raw => {
-    const host = String(raw).toLowerCase().replace(/^https?:\\/\\//, "").split("/")[0].replace(/^\\*\\./, "");
+    const host = String(raw).toLowerCase().replace(/^https?:\/\//, "").split("/")[0].replace(/^\*\./, "");
     return host && (hostname === host || hostname.endsWith("." + host));
   }));
   if (!group) return;
