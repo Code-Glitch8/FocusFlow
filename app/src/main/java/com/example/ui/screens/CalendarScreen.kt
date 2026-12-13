@@ -231,7 +231,8 @@ fun CalendarScreen(
                             )
                         }
                     },
-                    enabled = firstMinutes in 30..135 && secondMinutes in 30..135,
+                    enabled = firstMinutes != null && firstMinutes in 30..135 &&
+                        secondMinutes != null && secondMinutes in 30..135,
                     modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) { Text("Save lecture durations") }
                 Text(
