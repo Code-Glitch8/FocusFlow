@@ -284,10 +284,14 @@ object DigitalLimitsStore {
                 val usage = JSONObject()
                 groups(context).forEach { g -> usage.put(g.id, p.getLong(usageKey(g.id, day), 0L).coerceAtLeast(0L)) }
                 usage.put("shortsCount", p.getInt("shorts_count_$day", 0).coerceAtLeast(0))
-                root.collection("usage").document(day).collection("devices").document(device).set(
+                // Firestore paths alternate collection/document segments. Keep daily
+                // device snapshots in a sibling collection: users/{uid}/digitalLimitsUsage/{day}/devices/{device}.
+                val usageDevices = db.collection("users").document(uid)
+                    .collection("digitalLimitsUsage").document(day).collection("devices")
+                usageDevices.document(device).set(
                     mapOf("deviceId" to device, "day" to day, "usageJson" to usage.toString(), "updatedAtMs" to System.currentTimeMillis())
                 ).await()
-                val docs = root.collection("usage").document(day).collection("devices").get().await()
+                val docs = usageDevices.get().await()
                 val totals = mutableMapOf<String, Long>()
                 var shortsTotal = 0L
                 docs.documents.forEach { doc ->
