@@ -1582,6 +1582,7 @@ main.addEventListener("change", async event => {
   }
   if (target.matches("[data-setting]")) {
     workspace.settings[target.dataset.setting] = target.type === "checkbox" ? target.checked : target.value;
+    if (target.dataset.setting === "shortsDailyLimitEnabled") workspace.settings.digitalLimitsConfigUpdatedAt = Date.now();
     await persist();
     render();
   }
@@ -1590,7 +1591,7 @@ main.addEventListener("change", async event => {
     if (w) { w.enabled = target.checked; await persist(); render(); }
   }
   if (target.id === "shortsMode") { workspace.settings.blockYoutubeShorts = target.value; await persist(); render(); }
-  if (target.id === "shortsDailyLimit") { workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(target.value || 20))); await persist(); render(); }
+  if (target.id === "shortsDailyLimit") { workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(target.value || 20))); workspace.settings.digitalLimitsConfigUpdatedAt = Date.now(); await persist(); render(); }
   if (target.id === "themeSelect") { workspace.settings.theme = target.value; await persist(); render(); }
   if (target.id === "activeAiProvider") { workspace.activeProviderId = target.value || "LOCAL"; await persist({ sync: false }); render(); }
   if (target.id === "backupFile" && target.files?.[0]) {
@@ -1612,12 +1613,18 @@ app.addEventListener("click", async event => {
     try {
       const parsed = JSON.parse($("#appLimitGroupsJson").value || "[]");
       if (!Array.isArray(parsed) || parsed.length > 30) throw new Error("Enter a JSON array of up to 30 groups.");
-      workspace.settings.appLimitGroups = parsed.map((g, i) => ({
-        id: String(g.id || makeId("webgroup")).slice(0, 80),
-        name: String(g.name || `Website group ${i + 1}`).slice(0, 60),
-        dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes || 60))),
-        hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase().replace(/^https?:\\/\\//, "").split("/")[0]).filter(Boolean))].slice(0, 100) : []
-      }));
+      workspace.settings.appLimitGroups = parsed.map((g, i) => {
+        const id = String(g.id || makeId("webgroup")).slice(0, 80);
+        const previous = (workspace.settings.appLimitGroups || []).find(item => item.id === id);
+        return {
+          id,
+          name: String(g.name || `Website group ${i + 1}`).slice(0, 60),
+          dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes || 60))),
+          packages: Array.isArray(previous?.packages) ? previous.packages : [],
+          hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase().replace(/^https?:\\/\\//, "").split("/")[0]).filter(Boolean))].slice(0, 100) : []
+        };
+      });
+      workspace.settings.digitalLimitsConfigUpdatedAt = Date.now();
       await persist();
       render();
       toast("Website group limits saved and synced.");
