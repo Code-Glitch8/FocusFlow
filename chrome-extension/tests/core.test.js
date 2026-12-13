@@ -31,13 +31,17 @@ test('Indian holiday catalogue includes fixed and year-specific holidays', () =>
   assert.equal(indianHoliday('2026-12-06'), null);
 });
 
-test('school and PW timetable is generated in IST', () => {
+test('school and both PW lecture blocks are generated in IST', () => {
   const monday = suggestedSchoolPwEvents('2026-12-07');
-  assert.equal(monday.length, 2);
+  assert.equal(monday.length, 3);
   assert.equal(istTime(monday[0].startDateTime), '07:00');
   assert.equal(istTime(monday[0].endDateTime), '15:00');
+  assert.equal(monday[1].title, 'PW Class 1');
   assert.equal(istTime(monday[1].startDateTime), '16:00');
-  assert.equal(istTime(monday[1].endDateTime), '20:30');
+  assert.equal(istTime(monday[1].endDateTime), '18:00');
+  assert.equal(monday[2].title, 'PW Class 2');
+  assert.equal(istTime(monday[2].startDateTime), '18:15');
+  assert.equal(istTime(monday[2].endDateTime), '20:30');
   assert.deepEqual(suggestedSchoolPwEvents('2026-12-06'), []);
 });
 
