@@ -252,10 +252,49 @@ object DigitalLimitsStore {
                             }
                         }.toString()
                     }.getOrDefault("[]")
-                    p.edit().putString(KEY_GROUPS, groupsJson)
-                        .putBoolean(KEY_SHORTS_ENABLED, remoteConfig.getBoolean("shortsEnabled") ?: false)
-                        .putInt(KEY_SHORTS_LIMIT, (remoteConfig.getLong("shortsLimit") ?: 20L).toInt().coerceIn(1, 500))
-                        .putLong(KEY_CONFIG_UPDATED, remoteUpdated).apply()
+                    // Merge newer shared config without allowing a device to undo
+                    // a daily group/Shorts lock already reached on this phone.
+                    val lockedGroups = groups(context).filter { status(context, it).exhausted }.associateBy { it.id }
+                    val incomingGroups = JSONArray(groupsJson)
+                    val mergedGroups = JSONArray()
+                    val remoteGroupIds = mutableSetOf<String>()
+                    for (i in 0 until incomingGroups.length()) {
+                        val item = incomingGroups.optJSONObject(i) ?: continue
+                        val id = item.optString("id")
+                        remoteGroupIds.add(id)
+                        val locked = lockedGroups[id]
+                        if (locked == null) {
+                            mergedGroups.put(item)
+                        } else {
+                            mergedGroups.put(JSONObject()
+                                .put("id", locked.id)
+                                .put("name", locked.name)
+                                .put("dailyLimitMs", locked.dailyLimitMs)
+                                .put("packages", JSONArray(locked.packages))
+                                .put("hosts", JSONArray(locked.hosts)))
+                        }
+                    }
+                    lockedGroups.values.filter { it.id !in remoteGroupIds }.forEach { locked ->
+                        mergedGroups.put(JSONObject()
+                            .put("id", locked.id)
+                            .put("name", locked.name)
+                            .put("dailyLimitMs", locked.dailyLimitMs)
+                            .put("packages", JSONArray(locked.packages))
+                            .put("hosts", JSONArray(locked.hosts)))
+                    }
+                    val currentShorts = shortsStatus(context)
+                    val incomingShortsEnabled = remoteConfig.getBoolean("shortsEnabled") ?: false
+                    val incomingShortsLimit = (remoteConfig.getLong("shortsLimit") ?: 20L).toInt().coerceIn(1, 500)
+                    val keepShortsLocked = currentShorts.enabled && currentShorts.exhausted &&
+                        (!incomingShortsEnabled || incomingShortsLimit > currentShorts.limit)
+                    val edit = p.edit()
+                        .putString(KEY_GROUPS, mergedGroups.toString())
+                        .putLong(KEY_CONFIG_UPDATED, remoteUpdated)
+                    if (!keepShortsLocked) {
+                        edit.putBoolean(KEY_SHORTS_ENABLED, incomingShortsEnabled)
+                            .putInt(KEY_SHORTS_LIMIT, incomingShortsLimit)
+                    }
+                    edit.apply()
                 } else {
                     val nativeGroupsJson = p.getString(KEY_GROUPS, "[]") ?: "[]"
                     val chromeGroupsJson = JSONArray().apply {
