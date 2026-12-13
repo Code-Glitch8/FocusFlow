@@ -80,5 +80,6 @@
     }
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener("yt-navigate-finish", refresh);\n  window.addEventListener("yt-navigate-finish", countShortView);
+  window.addEventListener("yt-navigate-finish", refresh);
+  window.addEventListener("yt-navigate-finish", countShortView);
 })();
