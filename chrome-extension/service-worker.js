@@ -4,6 +4,8 @@ import { finishSession, endBreak } from "./lib/timer.js";
 import { isWebsiteBlocked } from "./lib/shield.js";
 import { syncShieldState } from "./lib/shield.js";
 import { generateSessionSummaryWithMeta } from "./lib/ai.js";
+import { getAuthState } from "./lib/auth.js";
+import { syncDigitalLimitsCloud } from "./lib/firestore.js";
 
 const SESSION_ALARM = "focusflow-session-deadline";
 const BREAK_ALARM = "focusflow-break-deadline";
@@ -87,9 +89,17 @@ async function recordActiveWebsiteMinute(workspace) {
   const localMinutes = Math.max(0, Number(workspace.settings.appLimitUsageByDay[day][group.id] || 0));
   workspace.settings.appLimitUsageByDay[day][group.id] = localMinutes + 1;
   await saveWorkspace(workspace);
+  const auth = await getAuthState().catch(() => null);
+  if (auth?.uid) {
+    try {
+      await syncDigitalLimitsCloud(auth.uid, workspace);
+      await saveWorkspace(workspace);
+    } catch { /* Keep local site blocking active when the network is unavailable. */ }
+  }
   const otherMinutes = Math.max(0, Number(workspace.settings.cloudOtherAppLimitUsageByDay?.[day]?.[group.id] || 0));
   const limit = Math.max(1, Math.min(1440, Number(group.dailyLimitMinutes || 60)));
-  if (localMinutes + 1 + otherMinutes >= limit) {
+  const refreshedLocal = Math.max(0, Number(workspace.settings.appLimitUsageByDay?.[day]?.[group.id] || (localMinutes + 1)));
+  if (refreshedLocal + otherMinutes >= limit) {
     const blockedUrl = `${chrome.runtime.getURL("blocked.html")}?url=${encodeURIComponent(tab.url)}&reason=${encodeURIComponent(`Daily group limit reached: ${group.name || "Website group"}`)}`;
     await chrome.tabs.update(tab.id, { url: blockedUrl }).catch(() => {});
     await notify("Daily website limit reached", `${group.name || "Website group"} is blocked until tomorrow.`);
@@ -187,9 +197,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const timezone = workspace.settings.timezone || "Asia/Kolkata";
         const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
         if (workspace.settings.shortsCountDay !== day) { workspace.settings.shortsCountDay = day; workspace.settings.shortsDailyCount = 0; }
-        workspace.settings.shortsDailyCount = Math.max(0, Number(workspace.settings.shortsDailyCount || 0)) + 1;
-        await saveWorkspace(workspace);
         const limit = Math.max(1, Math.min(500, Number(workspace.settings.shortsDailyLimit || 20)));
+        const currentLocal = day === workspace.settings.shortsCountDay
+          ? Math.max(0, Number(workspace.settings.shortsDailyCount || 0))
+          : 0;
+        const other = Math.max(0, Number(workspace.settings.cloudOtherShortsCount || 0));
+        if (!workspace.settings.shortsDailyLimitEnabled || currentLocal + other < limit) {
+          workspace.settings.shortsCountDay = day;
+          workspace.settings.shortsDailyCount = Math.min(currentLocal + 1, Math.max(0, limit - other));
+        }
+        await saveWorkspace(workspace);
+        const auth = await getAuthState().catch(() => null);
+        if (auth?.uid) {
+          try {
+            await syncDigitalLimitsCloud(auth.uid, workspace);
+            await saveWorkspace(workspace);
+          } catch { /* Preserve local Shorts count if cloud sync is unavailable. */ }
+        }
         const total = Number(workspace.settings.shortsDailyCount || 0) + Number(workspace.settings.cloudOtherShortsCount || 0);
         return { ok: true, count: total, limit, exhausted: Boolean(workspace.settings.shortsDailyLimitEnabled && total >= limit) };
       }
