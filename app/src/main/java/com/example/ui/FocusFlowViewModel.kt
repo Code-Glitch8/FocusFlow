@@ -1630,6 +1630,10 @@ class FocusFlowViewModel(
     }
 
     fun startStudyTaskEvent(event: CalendarEventEntity) {
+        if (event.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS) {
+            startPwLectureSession(event)
+            return
+        }
         viewModelScope.launch {
             startStudySession(
                 label = event.title,
@@ -1650,6 +1654,48 @@ class FocusFlowViewModel(
                 selectedStudyTaskIds = emptyList(),
                 launchMinimized = false
             )
+        }
+    }
+
+    private fun startPwLectureSession(event: CalendarEventEntity) {
+        viewModelScope.launch {
+            val duration = event.durationMinutes.coerceIn(15, 240)
+            val sessionId = repository.startSession(
+                label = event.title,
+                mode = FocusMode.TIMED,
+                plannedDurationMinutes = duration,
+                strictMode = true,
+                rawStudyPlan = event.description,
+                subjectPlans = emptyList(),
+                draftTasks = listOf(
+                    DraftStudyTask(
+                        id = "pw_${event.id}",
+                        title = event.title,
+                        estimatedMinutes = duration,
+                        origin = TaskOrigin.AI_TEXT
+                    )
+                ),
+                selectedStudyTaskIds = emptyList(),
+                widgetId = null
+            )
+            if (sessionId > 0L) {
+                cloudCoordinator.syncSessionById(currentUserId, sessionId)
+                _backStack.value = emptyList()
+                _route.value = FocusRoute.Tab(TopTab.FOCUS)
+                platformBridge.refreshWidgets()
+
+                // Use installed-app discovery rather than assuming a package name.
+                val pwApp = uiState.value.allCatalogApps.firstOrNull {
+                    it.label.contains("Physics Wallah", ignoreCase = true) ||
+                        it.label.equals("PW", ignoreCase = true)
+                }
+                delay(350L)
+                if (pwApp == null || !platformBridge.launchPackage(pwApp.packageName)) {
+                    _toast.value = "Strict lecture focus started. Open the PW app manually if it did not launch."
+                } else {
+                    _toast.value = "Strict lecture focus started · " + pwApp.label + " opened."
+                }
+            }
         }
     }
 
