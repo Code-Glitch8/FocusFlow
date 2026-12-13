@@ -168,6 +168,46 @@ class FocusFlowLogicTest {
     }
 
     @Test
+    fun pwCalendarCreatesTwoConfigurableStrictLectureBlocksInIst() {
+        val tz = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        val monday = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 21, 0, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val dayEvents = StudyCalendarEngine.buildDayDisplayEvents(
+            dateMs = monday,
+            persistedEvents = emptyList(),
+            pwLectureOneDurationMinutes = 90,
+            pwLectureTwoDurationMinutes = 105
+        )
+        val lectures = dayEvents.filter { it.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS }
+        assertEquals(2, lectures.size)
+        assertEquals("PW Class 1 (Protected)", lectures[0].title)
+        assertEquals("PW Class 2 (Protected)", lectures[1].title)
+        assertEquals(90, lectures[0].durationMinutes)
+        assertEquals(105, lectures[1].durationMinutes)
+
+        fun istMinuteOfDay(ms: Long): Int {
+            val c = java.util.Calendar.getInstance(tz).apply { timeInMillis = ms }
+            return c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        }
+        assertEquals(16 * 60, istMinuteOfDay(lectures[0].startDateTime))
+        assertEquals(17 * 60 + 30, istMinuteOfDay(lectures[0].endDateTime))
+        assertEquals(18 * 60 + 15, istMinuteOfDay(lectures[1].startDateTime))
+        assertEquals(20 * 60, istMinuteOfDay(lectures[1].endDateTime))
+
+        val agendaLectures = StudyCalendarEngine.buildUpcomingAgenda(
+            nowMs = monday,
+            persistedEvents = emptyList(),
+            horizonDays = 0,
+            pwLectureOneDurationMinutes = 90,
+            pwLectureTwoDurationMinutes = 105
+        ).filter { it.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS }
+        assertEquals(2, agendaLectures.size)
+    }
+
+    @Test
     fun studyCalendarEngine_protectsTuesdayAndRespectsIndianHolidaysAndOffDays() {
         val tz = java.util.TimeZone.getTimeZone("Asia/Kolkata")
         val startCal = java.util.Calendar.getInstance(tz).apply {
