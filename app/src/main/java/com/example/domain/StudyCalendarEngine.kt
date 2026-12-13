@@ -12,7 +12,8 @@ object StudyCalendarEngine {
     const val SCHOOL_START_DEFAULT_MINUTES = 7 * 60 // 7:00 AM
     const val SCHOOL_END_DEFAULT_MINUTES = 15 * 60 // 3:00 PM
     const val PW_CLASS_START_DEFAULT_MINUTES = 16 * 60 // 4:00 PM
-    const val PW_CLASS_SECOND_START_DEFAULT_MINUTES = 18 * 60 + 15 // 6:15 PM\n    const val PW_CLASS_END_DEFAULT_MINUTES = 20 * 60 + 30 // 8:30 PM
+    const val PW_CLASS_SECOND_START_DEFAULT_MINUTES = 18 * 60 + 15 // 6:15 PM
+    const val PW_CLASS_END_DEFAULT_MINUTES = 20 * 60 + 30 // 8:30 PM
 
     const val SCHOOL_PRE_BUFFER_MINUTES = 60 // 1h before school (6:00 AM - 7:00 AM)
     const val SCHOOL_POST_BUFFER_MINUTES = 60 // 1h after school (3:00 PM - 4:00 PM)
