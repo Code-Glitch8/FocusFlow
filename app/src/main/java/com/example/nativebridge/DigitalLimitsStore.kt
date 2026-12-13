@@ -15,6 +15,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.TimeZone
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -29,7 +30,8 @@ data class AppLimitGroup(
     val id: String,
     val name: String,
     val dailyLimitMs: Long,
-    val packages: List<String>
+    val packages: List<String>,
+    val hosts: List<String> = emptyList()
 )
 
 data class AppLimitStatus(
@@ -65,7 +67,9 @@ object DigitalLimitsStore {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun todayKey(nowMs: Long = System.currentTimeMillis()): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+        }.format(Date(nowMs))
 
     fun groups(context: Context): List<AppLimitGroup> {
         val raw = prefs(context).getString(KEY_GROUPS, "[]") ?: "[]"
@@ -75,6 +79,7 @@ object DigitalLimitsStore {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
                     val packages = item.optJSONArray("packages") ?: JSONArray()
+                    val hosts = item.optJSONArray("hosts") ?: JSONArray()
                     add(
                         AppLimitGroup(
                             id = item.optString("id"),
@@ -83,6 +88,11 @@ object DigitalLimitsStore {
                             packages = buildList {
                                 for (j in 0 until packages.length()) {
                                     packages.optString(j).takeIf { it.isNotBlank() }?.let(::add)
+                                }
+                            },
+                            hosts = buildList {
+                                for (j in 0 until hosts.length()) {
+                                    hosts.optString(j).trim().lowercase().takeIf { it.isNotBlank() }?.let(::add)
                                 }
                             }
                         )
@@ -97,12 +107,15 @@ object DigitalLimitsStore {
         groups.forEach { group ->
             val packages = JSONArray()
             group.packages.distinct().forEach(packages::put)
+            val hosts = JSONArray()
+            group.hosts.distinct().forEach(hosts::put)
             array.put(
                 JSONObject()
                     .put("id", group.id)
                     .put("name", group.name)
                     .put("dailyLimitMs", group.dailyLimitMs)
                     .put("packages", packages)
+                    .put("hosts", hosts)
             )
         }
         prefs(context).edit().putString(KEY_GROUPS, array.toString()).putLong(KEY_CONFIG_UPDATED, System.currentTimeMillis()).apply()
@@ -139,7 +152,8 @@ object DigitalLimitsStore {
             id = existing?.id ?: UUID.randomUUID().toString(),
             name = name.trim().ifBlank { "App group" }.take(40),
             dailyLimitMs = limitMinutes.coerceIn(1, 1440).toLong() * 60_000L,
-            packages = cleanPackages
+            packages = cleanPackages,
+            hosts = existing?.hosts.orEmpty()
         )
         if (existing == null) current.add(updated) else current[current.indexOf(existing)] = updated
         saveGroups(context, current)
@@ -224,14 +238,39 @@ object DigitalLimitsStore {
                 val remoteConfig = configRef.get().await()
                 val remoteUpdated = remoteConfig.getLong("updatedAtMs") ?: 0L
                 if (remoteUpdated > localUpdated) {
-                    val groupsJson = remoteConfig.getString("groupsJson") ?: "[]"
+                    val groupsJson = remoteConfig.getString("groupsJson") ?: runCatching {
+                        val legacy = JSONArray(remoteConfig.getString("chromeGroupsJson") ?: "[]")
+                        JSONArray().apply {
+                            for (i in 0 until legacy.length()) {
+                                val item = legacy.optJSONObject(i) ?: continue
+                                put(JSONObject()
+                                    .put("id", item.optString("id"))
+                                    .put("name", item.optString("name", "App group"))
+                                    .put("dailyLimitMs", item.optLong("dailyLimitMs", item.optLong("dailyLimitMinutes", 180L).coerceAtLeast(1L) * 60_000L))
+                                    .put("packages", item.optJSONArray("packages") ?: JSONArray())
+                                    .put("hosts", item.optJSONArray("hosts") ?: JSONArray()))
+                            }
+                        }.toString()
+                    }.getOrDefault("[]")
                     p.edit().putString(KEY_GROUPS, groupsJson)
                         .putBoolean(KEY_SHORTS_ENABLED, remoteConfig.getBoolean("shortsEnabled") ?: false)
                         .putInt(KEY_SHORTS_LIMIT, (remoteConfig.getLong("shortsLimit") ?: 20L).toInt().coerceIn(1, 500))
                         .putLong(KEY_CONFIG_UPDATED, remoteUpdated).apply()
                 } else {
+                    val nativeGroupsJson = p.getString(KEY_GROUPS, "[]") ?: "[]"
+                    val chromeGroupsJson = JSONArray().apply {
+                        groups(context).forEach { group ->
+                            put(JSONObject()
+                                .put("id", group.id)
+                                .put("name", group.name)
+                                .put("dailyLimitMinutes", (group.dailyLimitMs / 60_000L).coerceIn(1L, 1440L))
+                                .put("packages", JSONArray(group.packages))
+                                .put("hosts", JSONArray(group.hosts)))
+                        }
+                    }.toString()
                     val config = mapOf(
-                        "groupsJson" to (p.getString(KEY_GROUPS, "[]") ?: "[]"),
+                        "groupsJson" to nativeGroupsJson,
+                        "chromeGroupsJson" to chromeGroupsJson,
                         "shortsEnabled" to p.getBoolean(KEY_SHORTS_ENABLED, false),
                         "shortsLimit" to p.getInt(KEY_SHORTS_LIMIT, 20).coerceIn(1, 500),
                         "updatedAtMs" to maxOf(localUpdated, System.currentTimeMillis())
