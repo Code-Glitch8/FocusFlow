@@ -1613,9 +1613,10 @@ app.addEventListener("click", async event => {
     try {
       const parsed = JSON.parse($("#appLimitGroupsJson").value || "[]");
       if (!Array.isArray(parsed) || parsed.length > 30) throw new Error("Enter a JSON array of up to 30 groups.");
-      workspace.settings.appLimitGroups = parsed.map((g, i) => {
+      const previousGroups = [...(workspace.settings.appLimitGroups || [])];
+      const nextGroups = parsed.map((g, i) => {
         const id = String(g.id || makeId("webgroup")).slice(0, 80);
-        const previous = (workspace.settings.appLimitGroups || []).find(item => item.id === id);
+        const previous = previousGroups.find(item => item.id === id);
         return {
           id,
           name: String(g.name || `Website group ${i + 1}`).slice(0, 60),
@@ -1624,6 +1625,33 @@ app.addEventListener("click", async event => {
           hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0]).filter(Boolean))].slice(0, 100) : []
         };
       });
+
+      // An exhausted group is immutable until the India-local midnight reset.
+      // This prevents raising a daily cap, deleting a group, or moving its sites
+      // into a fresh group to obtain another allowance.
+      const day = todayKey(workspace.settings.timezone || "Asia/Kolkata");
+      const localUsage = workspace.settings.appLimitUsageByDay?.[day] || {};
+      const otherUsage = workspace.settings.cloudOtherAppLimitUsageByDay?.[day] || {};
+      const lockedGroups = previousGroups.filter(group => {
+        const limit = Math.max(1, Number(group.dailyLimitMinutes || 60));
+        const used = Math.max(0, Number(localUsage[group.id] || 0)) + Math.max(0, Number(otherUsage[group.id] || 0));
+        return used >= limit;
+      });
+      for (const locked of lockedGroups) {
+        const proposed = nextGroups.find(group => group.id === locked.id);
+        const normalize = values => [...new Set((values || []).map(value => String(value).trim().toLowerCase()))].sort();
+        const unchanged = proposed &&
+          proposed.name === locked.name &&
+          proposed.dailyLimitMinutes === Math.max(1, Number(locked.dailyLimitMinutes || 60)) &&
+          JSON.stringify(normalize(proposed.hosts)) === JSON.stringify(normalize(locked.hosts)) &&
+          JSON.stringify(normalize(proposed.packages)) === JSON.stringify(normalize(locked.packages));
+        if (!unchanged) throw new Error(`“${locked.name || "This app group"}” has used its daily allowance and is locked until midnight (IST).`);
+        const lockedHosts = new Set(normalize(locked.hosts));
+        const movedHost = nextGroups.find(group => group.id !== locked.id && normalize(group.hosts).some(host => lockedHosts.has(host)));
+        if (movedHost) throw new Error(`Sites in “${locked.name}” cannot be moved to another group until midnight (IST).`);
+      }
+
+      workspace.settings.appLimitGroups = nextGroups;
       workspace.settings.digitalLimitsConfigUpdatedAt = Date.now();
       await persist();
       render();
