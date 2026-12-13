@@ -336,7 +336,7 @@ export async function pullAndroidWorkspace(uid) {
     listDocuments(`users/${uid}/shieldRules`),
     getDocument(`users/${uid}/preferences/workspace`),
     getDocument(`users/${uid}/digitalLimits/config`),
-    listDocuments(`users/${uid}/digitalLimits/usage/${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}/devices`)
+    listDocuments(`users/${uid}/digitalLimitsUsage/${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}/devices`)
   ]);
   return { tasks, sessions, events, goals, widgets, subjects, chapters, presets, shieldRules, preferences, digitalLimitsConfig, digitalUsage };
 }
@@ -556,7 +556,7 @@ export async function pushAndroidWorkspace(uid, workspace, cloud = {}) {
     updatedAtMs: configUpdatedAt
   }));
   workspace.settings.digitalLimitsConfigUpdatedAt = configUpdatedAt;
-  jobs.push(patchDocument(`users/${uid}/digitalLimits/usage/${digitalDay}/devices/${digitalDeviceId}`, {
+  jobs.push(patchDocument(`users/${uid}/digitalLimitsUsage/${digitalDay}/devices/${digitalDeviceId}`, {
     deviceId: digitalDeviceId,
     day: digitalDay,
     usageJson: JSON.stringify({
