@@ -440,7 +440,8 @@ fun FocusFlowApp(
                                     onDeleteEvent = viewModel::deleteCalendarEvent,
                                     onRescheduleEvent = viewModel::rescheduleCalendarEvent,
                                     onStartVoice = viewModel::startVoiceCapture,
-                                    onStopVoice = viewModel::stopVoiceCapture
+                                    onStopVoice = viewModel::stopVoiceCapture,
+                                    onUpdateSettings = viewModel::updateSettings
                                 )
                                  TopTab.STATISTICS -> StatisticsScreen(
                                     state = state,
