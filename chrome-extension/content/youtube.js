@@ -57,7 +57,7 @@
       if (local + other >= Number(workspace.settings.shortsDailyLimit || 20)) { location.replace("https://www.youtube.com/"); return; }
       chrome.runtime.sendMessage({ type: "COUNT_SHORTS_VIEW" }, response => {
         if (chrome.runtime.lastError) return;
-        if (response?.exhausted && Number(response.count) > Number(response.limit)) location.replace("https://www.youtube.com/");
+        if (response?.exhausted && Number(response.count) >= Number(response.limit)) location.replace("https://www.youtube.com/");
         void refresh();
       });
     } catch { /* Extension may be updating or storage is unavailable. */ }
@@ -71,6 +71,7 @@
   }
 
   refresh();
+  void countShortView();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes[STORE_KEY]) refresh();
   });
