@@ -425,6 +425,11 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // Daily per-device counters use a valid alternating Firestore collection/document path.
+      match /digitalLimitsUsage/{document=**} {
+        allow read, write: if isOwner(userId);
+      }
+
       // Subcollection: preferences
       match /preferences/{prefId} {
         allow get: if isOwner(userId) && isValidId(prefId);
