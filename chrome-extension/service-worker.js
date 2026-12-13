@@ -176,6 +176,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
+    const workspace = await loadWorkspace();
     switch (message?.type) {
       case "OPEN_SIDE_PANEL": {
         if (sender.tab?.id != null) await chrome.sidePanel.open({ tabId: sender.tab.id });
@@ -193,7 +194,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return { ok: true, count: total, limit, exhausted: Boolean(workspace.settings.shortsDailyLimitEnabled && total >= limit) };
       }
       case "CHECK_URL": {
-        const workspace = await loadWorkspace();
         return { ok: true, decision: isWebsiteBlocked(workspace, message.url) };
       }
       case "REFRESH_ALARMS": {
