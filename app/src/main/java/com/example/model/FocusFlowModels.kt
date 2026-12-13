@@ -150,6 +150,8 @@ data class AppSettings(
     val chapterConfidence: Map<Long, Int> = emptyMap(),
     val widgetPresetTasks: Map<Long, List<WidgetPresetTask>> = emptyMap(),
     val androidWidgetBindings: Map<Int, Long> = emptyMap(),
+    val pwLectureOneDurationMinutes: Int = 120,
+    val pwLectureTwoDurationMinutes: Int = 135,
     val seedVersion: Int = 0
 )
 
