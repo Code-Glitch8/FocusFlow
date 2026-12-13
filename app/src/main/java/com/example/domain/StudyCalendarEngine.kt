@@ -631,7 +631,6 @@ object StudyCalendarEngine {
                     description = "Lecture 2 · 6:15 PM–8:30 PM. Complete Lecture starts a strict session and opens the PW app. Configured shielded apps remain blocked.",
                     eventType = EVENT_TYPE_PW_CLASS,
                     startDateTime = dayStart + PW_CLASS_SECOND_START_DEFAULT_MINUTES * 60000L,
-                    endDateTime = dayStart + PW_CLASS_END_DEFAULT_MINUTES * 60000L,
                     durationMinutes = pwLectureTwoDurationMinutes.coerceIn(30, 135),
                     endDateTime = dayStart + (PW_CLASS_SECOND_START_DEFAULT_MINUTES + pwLectureTwoDurationMinutes.coerceIn(30, 135)) * 60000L,
                     isRecurring = true,
