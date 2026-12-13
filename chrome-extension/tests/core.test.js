@@ -163,6 +163,68 @@ test('Firestore payload builders obey firestore.rules update & field constraints
   assert.equal(prefs.shortBreakMinutes, 5);
 });
 
+test('shared Android digital limits merge canonical groups and millisecond device counters', () => {
+  const ws = structuredClone(DEFAULT_WORKSPACE);
+  ws.settings.digitalLimitsDeviceId = 'chrome-device-1';
+  mergeAndroidSnapshot(ws, {
+    digitalLimitsConfig: {
+      groupsJson: JSON.stringify([{
+        id: 'entertainment',
+        name: 'Entertainment',
+        dailyLimitMs: 3 * 60 * 60_000,
+        packages: ['com.google.android.youtube'],
+        hosts: ['youtube.com', 'instagram.com']
+      }]),
+      shortsEnabled: true,
+      shortsLimit: 30,
+      updatedAtMs: 2000
+    },
+    digitalUsage: [
+      {
+        deviceId: 'android-device-1',
+        usageJson: JSON.stringify({ entertainment: 90 * 60_000, shortsCount: 7 })
+      },
+      {
+        deviceId: 'chrome-device-1',
+        usageJson: JSON.stringify({ entertainment: 25 * 60_000, shortsCount: 2 })
+      }
+    ]
+  });
+
+  assert.equal(ws.settings.appLimitGroups.length, 1);
+  assert.equal(ws.settings.appLimitGroups[0].dailyLimitMinutes, 180);
+  assert.deepEqual(ws.settings.appLimitGroups[0].packages, ['com.google.android.youtube']);
+  assert.deepEqual(ws.settings.appLimitGroups[0].hosts, ['youtube.com', 'instagram.com']);
+  assert.equal(ws.settings.shortsDailyLimitEnabled, true);
+  assert.equal(ws.settings.shortsDailyLimit, 30);
+  assert.equal(ws.settings.cloudOtherAppLimitUsageByDay[todayKey('Asia/Kolkata')].entertainment, 90);
+  assert.equal(ws.settings.cloudOtherShortsCount, 7);
+  assert.equal(ws.settings.digitalLimitsConfigUpdatedAt, 2000);
+});
+
+test('newer local digital limit configuration is not overwritten by older cloud data', () => {
+  const ws = structuredClone(DEFAULT_WORKSPACE);
+  ws.settings.digitalLimitsConfigUpdatedAt = 5000;
+  ws.settings.appLimitGroups = [{
+    id: 'local',
+    name: 'Local group',
+    dailyLimitMinutes: 45,
+    packages: [],
+    hosts: ['example.com']
+  }];
+  mergeAndroidSnapshot(ws, {
+    digitalLimitsConfig: {
+      groupsJson: JSON.stringify([{ id: 'remote', name: 'Remote group', dailyLimitMs: 60 * 60_000, packages: [], hosts: [] }]),
+      shortsEnabled: false,
+      shortsLimit: 20,
+      updatedAtMs: 4000
+    },
+    digitalUsage: []
+  });
+  assert.equal(ws.settings.appLimitGroups[0].id, 'local');
+  assert.equal(ws.settings.digitalLimitsConfigUpdatedAt, 5000);
+});
+
 test('mergeAndroidSnapshot syncs widgets, subjects, chapters, tasks, presets, shield rules & deletes', () => {
   const ws = structuredClone(DEFAULT_WORKSPACE);
   setChapterConfidenceValue(ws, 'math', 'Sets', 4);
