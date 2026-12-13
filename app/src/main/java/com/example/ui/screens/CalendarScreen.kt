@@ -4,6 +4,9 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.model.AppSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,9 +81,16 @@ fun CalendarScreen(
     onDeleteEvent: (Long) -> Unit,
     onRescheduleEvent: (CalendarEventEntity) -> Unit,
     onStartVoice: ((String) -> Unit) -> Unit,
-    onStopVoice: () -> Unit
+    onStopVoice: () -> Unit,
+    onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf("Month") }
+    var lectureOneDurationText by remember(state.settings.pwLectureOneDurationMinutes) {
+        mutableStateOf(state.settings.pwLectureOneDurationMinutes.toString())
+    }
+    var lectureTwoDurationText by remember(state.settings.pwLectureTwoDurationMinutes) {
+        mutableStateOf(state.settings.pwLectureTwoDurationMinutes.toString())
+    }
     var planInput by remember { mutableStateOf("") }
     var selectedDateMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -94,11 +104,28 @@ fun CalendarScreen(
         StudyCalendarEngine.inspectDay(selectedDateMs, calendarEvents)
     }
 
-    val displayedEvents = remember(calendarEvents, selectedDateMs, selectedTab, state.nowMs) {
+    val displayedEvents = remember(
+        calendarEvents,
+        selectedDateMs,
+        selectedTab,
+        state.nowMs,
+        state.settings.pwLectureOneDurationMinutes,
+        state.settings.pwLectureTwoDurationMinutes
+    ) {
         if (selectedTab == "Agenda") {
-            StudyCalendarEngine.buildUpcomingAgenda(state.nowMs, calendarEvents)
+            StudyCalendarEngine.buildUpcomingAgenda(
+                state.nowMs,
+                calendarEvents,
+                pwLectureOneDurationMinutes = state.settings.pwLectureOneDurationMinutes,
+                pwLectureTwoDurationMinutes = state.settings.pwLectureTwoDurationMinutes
+            )
         } else {
-            StudyCalendarEngine.buildDayDisplayEvents(selectedDateMs, calendarEvents)
+            StudyCalendarEngine.buildDayDisplayEvents(
+                selectedDateMs,
+                calendarEvents,
+                state.settings.pwLectureOneDurationMinutes,
+                state.settings.pwLectureTwoDurationMinutes
+            )
         }
     }
 
@@ -160,6 +187,58 @@ fun CalendarScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // PW lecture schedule and per-lecture duration preferences.
+        item {
+            FocusFlowCard(modifier = Modifier.fillMaxWidth()) {
+                Text("PW Lecture Schedule", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Repeats Monday–Saturday at 4:00 PM and 6:15 PM. Complete Lecture starts a timed strict session, opens the installed Physics Wallah app when available, and applies the apps you selected in Focus Shield.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = lectureOneDurationText,
+                        onValueChange = { lectureOneDurationText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("4:00 PM · minutes") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("pw_lecture_one_duration")
+                    )
+                    OutlinedTextField(
+                        value = lectureTwoDurationText,
+                        onValueChange = { lectureTwoDurationText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("6:15 PM · minutes") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("pw_lecture_two_duration")
+                    )
+                }
+                val firstMinutes = lectureOneDurationText.toIntOrNull()
+                val secondMinutes = lectureTwoDurationText.toIntOrNull()
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(
+                                pwLectureOneDurationMinutes = firstMinutes!!.coerceIn(30, 135),
+                                pwLectureTwoDurationMinutes = secondMinutes!!.coerceIn(30, 135)
+                            )
+                        }
+                    },
+                    enabled = firstMinutes in 30..135 && secondMinutes in 30..135,
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) { Text("Save lecture durations") }
+                Text(
+                    "Each lecture can be 30–135 minutes. Daily Focus Shield uses your configured blocked/allowed app list.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
