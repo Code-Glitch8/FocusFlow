@@ -1621,7 +1621,7 @@ app.addEventListener("click", async event => {
           name: String(g.name || `Website group ${i + 1}`).slice(0, 60),
           dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes || 60))),
           packages: Array.isArray(previous?.packages) ? previous.packages : [],
-          hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase().replace(/^https?:\\/\\//, "").split("/")[0]).filter(Boolean))].slice(0, 100) : []
+          hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0]).filter(Boolean))].slice(0, 100) : []
         };
       });
       workspace.settings.digitalLimitsConfigUpdatedAt = Date.now();
