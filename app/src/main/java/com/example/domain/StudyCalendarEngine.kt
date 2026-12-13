@@ -553,7 +553,9 @@ object StudyCalendarEngine {
      */
     fun buildDayDisplayEvents(
         dateMs: Long,
-        persistedEvents: List<CalendarEventEntity>
+        persistedEvents: List<CalendarEventEntity>,
+        pwLectureOneDurationMinutes: Int = 120,
+        pwLectureTwoDurationMinutes: Int = 135
     ): List<CalendarEventEntity> {
         val dayStart = startOfDayMillis(dateMs)
         val dayEnd = dayStart + 86400000L
@@ -616,8 +618,8 @@ object StudyCalendarEngine {
                     description = "Lecture 1 · 4:00 PM–6:00 PM. Complete Lecture starts a strict session and opens the PW app. Configured shielded apps remain blocked.",
                     eventType = EVENT_TYPE_PW_CLASS,
                     startDateTime = dayStart + PW_CLASS_START_DEFAULT_MINUTES * 60000L,
-                    endDateTime = dayStart + (18 * 60) * 60000L,
-                    durationMinutes = 120,
+                    endDateTime = dayStart + (PW_CLASS_START_DEFAULT_MINUTES + pwLectureOneDurationMinutes.coerceIn(30, 135)) * 60000L,
+                    durationMinutes = pwLectureOneDurationMinutes.coerceIn(30, 135),
                     isRecurring = true,
                     priority = 10
                 )
@@ -630,7 +632,8 @@ object StudyCalendarEngine {
                     eventType = EVENT_TYPE_PW_CLASS,
                     startDateTime = dayStart + PW_CLASS_SECOND_START_DEFAULT_MINUTES * 60000L,
                     endDateTime = dayStart + PW_CLASS_END_DEFAULT_MINUTES * 60000L,
-                    durationMinutes = PW_CLASS_END_DEFAULT_MINUTES - PW_CLASS_SECOND_START_DEFAULT_MINUTES,
+                    durationMinutes = pwLectureTwoDurationMinutes.coerceIn(30, 135),
+                    endDateTime = dayStart + (PW_CLASS_SECOND_START_DEFAULT_MINUTES + pwLectureTwoDurationMinutes.coerceIn(30, 135)) * 60000L,
                     isRecurring = true,
                     priority = 10
                 )
@@ -710,7 +713,9 @@ object StudyCalendarEngine {
     fun buildUpcomingAgenda(
         nowMs: Long,
         persistedEvents: List<CalendarEventEntity>,
-        horizonDays: Int = 35
+        horizonDays: Int = 35,
+        pwLectureOneDurationMinutes: Int = 120,
+        pwLectureTwoDurationMinutes: Int = 135
     ): List<CalendarEventEntity> {
         val todayStart = startOfDayMillis(nowMs)
         val upcomingStudyAndOff = persistedEvents.filter {
@@ -736,7 +741,18 @@ object StudyCalendarEngine {
                 )
             }
         }
-        return (upcomingStudyAndOff + holidayEvents).sortedBy { it.startDateTime }
+        val protectedClassEvents = (0..horizonDays).flatMap { offset ->
+            val dayStart = todayStart + offset * 86400000L
+            buildDayDisplayEvents(
+                dayStart,
+                persistedEvents,
+                pwLectureOneDurationMinutes,
+                pwLectureTwoDurationMinutes
+            ).filter { it.id < 0L && it.eventType in setOf(EVENT_TYPE_SCHOOL_CLASS, EVENT_TYPE_PW_CLASS, EVENT_TYPE_BUFFER) }
+        }
+        return (upcomingStudyAndOff + holidayEvents + protectedClassEvents)
+            .distinctBy { "${it.id}|${it.startDateTime}|${it.eventType}" }
+            .sortedBy { it.startDateTime }
     }
 
     /**
