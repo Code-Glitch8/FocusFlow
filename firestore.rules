@@ -86,6 +86,7 @@ service cloud.firestore {
              data.breakMsCompleted is int && data.breakMsCompleted >= 0 &&
              data.strictMode is bool &&
              (!('sourceDeviceId' in data) || (data.sourceDeviceId is string && data.sourceDeviceId.size() >= 20 && data.sourceDeviceId.size() <= 128)) &&
+             (!('deviceRetryAtMs' in data) || (data.deviceRetryAtMs is int && data.deviceRetryAtMs >= 0)) &&
              (!('summaryText' in data) || (data.summaryText is string && data.summaryText.size() <= 4000)) &&
              (!('summaryProvider' in data) || (data.summaryProvider is string && data.summaryProvider.size() <= 120)) &&
              (!('sessionTasks' in data) || (data.sessionTasks is list && data.sessionTasks.size() <= 50)) &&
@@ -316,7 +317,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(sessionId) &&
                          incoming().keys().hasAll(['localId', 'label', 'mode', 'status', 'startedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'sourceDeviceId', 'summaryText', 'summaryProvider', 'sessionTasks', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'sourceDeviceId', 'deviceRetryAtMs', 'summaryText', 'summaryProvider', 'sessionTasks', 'createdAt', 'updatedAt']) &&
                          isValidFocusSession(incoming()) &&
                          (isOwner(userId) ||
                           (('sourceDeviceId' in incoming()) &&
@@ -345,7 +346,19 @@ service cloud.firestore {
                              incoming().sourceDeviceId == existing().sourceDeviceId &&
                              incoming().status in ['COMPLETED', 'ABANDONED'] &&
                              incoming().endedAtMs is int &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAtMs', 'updatedAt'])
+                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAtMs', 'updatedAt', 'deviceRetryAtMs'])
+                           ) ||
+                           (
+                             ('sourceDeviceId' in existing()) &&
+                             isPairedDevice(userId, existing().sourceDeviceId) &&
+                             request.auth.uid == existing().sourceDeviceId &&
+                             existing().status in ['COMPLETED', 'ABANDONED'] &&
+                             incoming().sourceDeviceId == existing().sourceDeviceId &&
+                             incoming().status == existing().status &&
+                             incoming().endedAtMs == existing().endedAtMs &&
+                             incoming().deviceRetryAtMs is int &&
+                             incoming().updatedAt is timestamp &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['deviceRetryAtMs', 'updatedAt'])
                            )
                          );
 
