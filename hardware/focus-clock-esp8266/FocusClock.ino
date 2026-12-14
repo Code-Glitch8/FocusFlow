@@ -212,6 +212,8 @@ void renderDisplay() {
 
 void savePersistentState() {
   DynamicJsonDocument doc(1536);
+  doc["deviceUid"] = deviceUid;
+  doc["refreshToken"] = refreshToken;
   doc["ownerUid"] = ownerUid;
   doc["lastCommandId"] = lastCommandId;
   doc["focusActive"] = focusActive;
@@ -250,6 +252,8 @@ void loadPersistentState() {
     return;
   }
 
+  deviceUid = doc["deviceUid"] | "";
+  refreshToken = doc["refreshToken"] | "";
   ownerUid = doc["ownerUid"] | "";
   lastCommandId = doc["lastCommandId"] | "";
   focusActive = doc["focusActive"] | false;
@@ -332,6 +336,7 @@ bool parseAuthResponse(const String& response) {
   }
 
   tokenRefreshAtMs = millis() + (unsigned long)max(60L, expiresIn - 90L) * 1000UL;
+  savePersistentState();
   return true;
 }
 
@@ -393,6 +398,11 @@ bool refreshAuthToken() {
 bool ensureAuthenticated() {
   if (idToken.length() && (long)(millis() - tokenRefreshAtMs) < 0) return true;
   if (refreshToken.length() && refreshAuthToken()) return true;
+
+  // Never silently create a new anonymous UID for an already-paired clock.
+  // That would orphan the pairing and could accidentally leave an old device authorized.
+  if (deviceUid.length()) return false;
+
   idToken = "";
   refreshToken = "";
   return signInAnonymously();
