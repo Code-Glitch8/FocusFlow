@@ -126,9 +126,9 @@ class FocusClockSyncRepository(
                         if (
                             !sourceDeviceId.isNullOrBlank() &&
                             status in setOf("COMPLETED", "ABANDONED") &&
-                            acknowledgedThisRun.add(session.id)
+                            session.id !in acknowledgedThisRun
                         ) {
-                            runCatching {
+                            val ackResult = runCatching {
                                 firestore.collection("users").document(userId)
                                     .collection("focusDevices").document(sourceDeviceId)
                                     .update(
@@ -139,6 +139,7 @@ class FocusClockSyncRepository(
                                         )
                                     ).await()
                             }
+                            if (ackResult.isSuccess) acknowledgedThisRun.add(session.id)
                         }
                     }
                     Unit
