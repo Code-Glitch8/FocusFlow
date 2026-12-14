@@ -109,6 +109,43 @@ class FocusClockSyncRepository(
         batch.commit().await()
     }
 
+    /**
+     * Sends the phone-side callback only after Android has received a completed session
+     * from Firestore. The ESP8266 polls this device document before displaying SESSION SAVED.
+     */
+    fun observeAndAcknowledgeCompletedSessions(userId: String): Flow<Unit> = flow {
+        requireOwner(userId)
+        val acknowledgedThisRun = mutableSetOf<String>()
+        emitAll(
+            firestore.collection("users").document(userId).collection("focusSessions")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.forEach { session ->
+                        val sourceDeviceId = session.getString("sourceDeviceId")
+                        val status = session.getString("status")
+                        if (
+                            !sourceDeviceId.isNullOrBlank() &&
+                            status in setOf("COMPLETED", "ABANDONED") &&
+                            acknowledgedThisRun.add(session.id)
+                        ) {
+                            runCatching {
+                                firestore.collection("users").document(userId)
+                                    .collection("focusDevices").document(sourceDeviceId)
+                                    .update(
+                                        mapOf(
+                                            "lastSessionAckId" to session.id,
+                                            "lastSessionAckAt" to FieldValue.serverTimestamp(),
+                                            "updatedAt" to FieldValue.serverTimestamp()
+                                        )
+                                    ).await()
+                            }
+                        }
+                    }
+                    Unit
+                }
+        )
+    }
+
     suspend fun publishStartCommand(
         userId: String,
         deviceId: String,
