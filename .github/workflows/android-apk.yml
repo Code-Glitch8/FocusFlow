@@ -1,6 +1,8 @@
-name: Build FocusFlow APK (Manual)
+name: Build FocusFlow APK
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
