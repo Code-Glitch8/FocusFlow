@@ -50,6 +50,7 @@ data class CloudFocusSession(
     val endedAtMs: Long? = null,
     val breakMsCompleted: Long = 0L,
     val strictMode: Boolean = true,
+    val sourceDeviceId: String? = null,
     val summaryText: String? = null,
     val summaryProvider: String? = null,
     val sessionTasks: List<Map<String, Any?>> = emptyList(),
