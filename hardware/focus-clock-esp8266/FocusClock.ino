@@ -732,6 +732,7 @@ void beginPhoneSession(
   remoteDocumentCreated = true;  // FocusFlow created this session before sending START.
   deviceCreatedSession = false;
   pendingCloudSave = false;
+  awaitingPhoneAck = false;
   failedSaveAttempts = 0;
   showSavedMessage = false;
   savePersistentState();
@@ -749,7 +750,7 @@ void beginDeviceSession() {
     writePaddedLine(1, "PAIR IN FOCUSFLOW");
     return;
   }
-  if (pendingCloudSave) {
+  if (pendingCloudSave || awaitingPhoneAck) {
     writePaddedLine(1, "SAVE PENDING");
     return;
   }
@@ -766,6 +767,7 @@ void beginDeviceSession() {
   remoteDocumentCreated = false;
   deviceCreatedSession = true;
   pendingCloudSave = true;
+  awaitingPhoneAck = false;
   failedSaveAttempts = 0;
   lastSaveAttemptMs = 0;
   showSavedMessage = false;
@@ -780,6 +782,7 @@ void finishFocusSession(uint64_t endedAtMs) {
   sessionEndedAtMs = max(endedAtMs, sessionStartedAtMs);
   focusActive = false;
   pendingCloudSave = true;
+  awaitingPhoneAck = false;
   failedSaveAttempts = 0;
   lastSaveAttemptMs = 0;
   showSavedMessage = false;
@@ -844,17 +847,27 @@ void processCloudCommand(const String& response) {
     acknowledgeCommand(commandId, "START");
   } else if (action == "STOP") {
     String docId = readFsString(fields["sessionDocumentId"]);
-
-    // FocusFlow has already committed the completed session before publishing STOP.
-    if (!focusActive || docId == sessionDocumentId) {
-      focusActive = false;
-      sessionEndedAtMs = readFsInteger(fields["endedAtMs"]);
-      pendingCloudSave = false;
-      showSavedMessage = true;
-      savedMessageStartedMs = millis();
-      savePersistentState();
+    if (focusActive && docId != sessionDocumentId) {
+      acknowledgeCommand(commandId, "STOP_IGNORED");
+      return;
     }
+
+    // The phone has saved the terminal session. Wait for its receipt callback
+    // (lastSessionAckId) before showing SESSION SAVED on the LCD.
+    sessionDocumentId = docId;
+    sessionLocalId = readFsInteger(fields["sessionLocalId"]);
+    sessionEndedAtMs = readFsInteger(fields["endedAtMs"]);
+    focusActive = false;
+    remoteDocumentCreated = true;
+    pendingCloudSave = false;
+    awaitingPhoneAck = true;
+    failedSaveAttempts = 1;
+    lastSaveAttemptMs = millis();
+    showSavedMessage = false;
+    savePersistentState();
+    checkPhoneSessionAcknowledgement();
     acknowledgeCommand(commandId, "STOP");
+
   }
 }
 
@@ -966,6 +979,12 @@ void loop() {
   }
 
   checkTimedFocusExpiry();
+
+  if (awaitingPhoneAck &&
+      (unsigned long)(millis() - lastPhoneAckPollMs) >= COMMAND_POLL_MS) {
+    lastPhoneAckPollMs = millis();
+    checkPhoneSessionAcknowledgement();
+  }
   attemptPendingSave(false);
 
   if (showSavedMessage &&
