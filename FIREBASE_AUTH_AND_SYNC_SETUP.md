@@ -76,3 +76,40 @@ The Android and extension clients share the same user-scoped Firestore documents
 - Sign out and verify that the next account cannot see the previous account's workspace.
 
 The repository's automated tests validate local behavior and the Firestore rules test suite; they do not replace this real-device, real-account integration check.
+
+## ESP8266 Focus Clock pairing
+
+The repository now includes a NodeMCU ESP8266 Focus Clock in `hardware/focus-clock-esp8266/`. It uses the same Firestore project/database as the Android app.
+
+### Enable device authentication
+
+1. In Firebase Console, open **Authentication → Sign-in method**.
+2. Enable **Anonymous** sign-in. Google sign-in remains enabled for normal Android users.
+3. Do not disable Firestore security rules. Deploy the updated root `firestore.rules` to the configured Firestore database:
+   ```powershell
+   firebase deploy --only firestore:rules
+   ```
+   Run this from the repository root after selecting the FocusFlow Firebase project in Firebase CLI.
+
+### Configure and pair the ESP8266
+
+1. Open `hardware/focus-clock-esp8266/FocusClock.ino` in Arduino IDE.
+2. Install `LiquidCrystal_I2C` and ArduinoJson 6.x; select **NodeMCU 1.0 (ESP-12E Module)**.
+3. Fill in the Wi-Fi name/password and copy `current_key` from your private `app/google-services.json` into `FIREBASE_API_KEY`. Do not commit your filled-in sketch or device token.
+4. Upload the sketch. Open Serial Monitor at 115200 baud and copy the anonymous Firebase UID it prints.
+5. In Android FocusFlow, open **Settings → ESP8266 Focus Clock**, paste the UID, and tap **Pair clock**.
+
+The device's anonymous UID is persisted in LittleFS. If you erase the ESP flash, it will create a new UID and must be paired again.
+
+### Sync behavior
+
+- Android publishes START commands with session ID, mode, start time, and planned duration. Open-ended sessions count up on the LCD; timed sessions count down.
+- Android publishes STOP after it has saved the completed session.
+- The ESP8266 physical button starts an open-ended session while idle and stops the current phone- or clock-started session while active.
+- Clock-started sessions are stored under the existing `users/{uid}/focusSessions` path, so the Android app's real-time focus-session listener imports them into local history and statistics.
+- The ESP acknowledges commands and records device presence on its paired device document.
+- Failed clock uploads remain in LittleFS; the device retries after 10 minutes and then every 20 minutes until Firestore accepts the session.
+
+For pin wiring, LCD I2C voltage precautions, firmware configuration, and the REST protocol, see `hardware/focus-clock-esp8266/README.md`.
+
+**Hardware security note:** the current starter firmware encrypts HTTPS traffic but uses ESP8266 `setInsecure()`, so it does not validate the server certificate. Replace it with a maintained Google Trust Services CA trust anchor before routine use on an untrusted network.
