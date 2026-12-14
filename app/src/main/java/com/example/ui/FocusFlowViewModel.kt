@@ -37,7 +37,6 @@ import com.example.data.remote.CloudWorkspaceCoordinator
 import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.remote.FocusFlowPlatformBridge
 import com.example.data.remote.FocusClockSyncRepository
-import com.example.data.remote.FocusClockDevice
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
 import com.example.domain.BlockPolicy
@@ -78,6 +77,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -422,6 +422,10 @@ class FocusFlowViewModel(
                     _focusClockDeviceId.value = deviceId.trim()
                     _focusClockSyncMessage.value = "Focus Clock paired. Keep the ESP8266 connected to Wi-Fi."
                     _toast.value = "Focus Clock paired successfully."
+                    uiState.value.activeSession?.let { active ->
+                        cloudCoordinator.syncSessionById(currentUserId, active.id)
+                        sendSessionStartToFocusClock(active.id)
+                    }
                 }
                 .onFailure { error ->
                     _focusClockSyncMessage.value = error.localizedMessage ?: "Could not pair Focus Clock."
