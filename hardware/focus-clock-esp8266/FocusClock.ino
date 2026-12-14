@@ -70,6 +70,7 @@ bool timedFocus = false;
 bool remoteDocumentCreated = false;
 bool deviceCreatedSession = false;
 bool pendingCloudSave = false;
+bool awaitingPhoneAck = false;
 bool showSavedMessage = false;
 
 String sessionDocumentId;
@@ -87,6 +88,7 @@ unsigned long lastWifiAttemptMs = 0;
 unsigned long lastCommandPollMs = 0;
 unsigned long lastRegistryPollMs = 0;
 unsigned long lastPresenceUpdateMs = 0;
+unsigned long lastPhoneAckPollMs = 0;
 
 bool lastRawButton = HIGH;
 bool stableButton = HIGH;
@@ -183,29 +185,30 @@ void renderDisplay() {
     return;
   }
 
-  if (pendingCloudSave) {
+  // Keep the timer visible while an active session waits for its initial upload.
+  if (focusActive) {
+    uint64_t elapsedSeconds = 0;
+    uint64_t nowMs = epochMillis();
+    if (nowMs >= sessionStartedAtMs) {
+      elapsedSeconds = (nowMs - sessionStartedAtMs) / 1000ULL;
+    }
+
+    if (timedFocus) {
+      uint64_t totalSeconds = (uint64_t)plannedDurationMinutes * 60ULL;
+      uint64_t remaining = elapsedSeconds >= totalSeconds ? 0 : totalSeconds - elapsedSeconds;
+      writePaddedLine(1, "LEFT " + durationText(remaining));
+    } else {
+      writePaddedLine(1, "FOCUS " + durationText(elapsedSeconds));
+    }
+    return;
+  }
+
+  if (pendingCloudSave || awaitingPhoneAck) {
     writePaddedLine(1, "  SAVE PENDING");
     return;
   }
 
-  if (!focusActive) {
-    writePaddedLine(1, ownerUid.length() ? "   RELAX TIME" : "   PAIR IN APP");
-    return;
-  }
-
-  uint64_t elapsedSeconds = 0;
-  uint64_t nowMs = epochMillis();
-  if (nowMs >= sessionStartedAtMs) {
-    elapsedSeconds = (nowMs - sessionStartedAtMs) / 1000ULL;
-  }
-
-  if (timedFocus) {
-    uint64_t totalSeconds = (uint64_t)plannedDurationMinutes * 60ULL;
-    uint64_t remaining = elapsedSeconds >= totalSeconds ? 0 : totalSeconds - elapsedSeconds;
-    writePaddedLine(1, "LEFT " + durationText(remaining));
-  } else {
-    writePaddedLine(1, "FOCUS " + durationText(elapsedSeconds));
-  }
+  writePaddedLine(1, ownerUid.length() ? "   RELAX TIME" : "   PAIR IN APP");
 }
 
 // ------------------------- STATE STORAGE -------------------------
@@ -221,6 +224,7 @@ void savePersistentState() {
   doc["remoteDocumentCreated"] = remoteDocumentCreated;
   doc["deviceCreatedSession"] = deviceCreatedSession;
   doc["pendingCloudSave"] = pendingCloudSave;
+  doc["awaitingPhoneAck"] = awaitingPhoneAck;
   doc["sessionDocumentId"] = sessionDocumentId;
   doc["sessionLabel"] = sessionLabel;
   doc["sessionLocalId"] = String((unsigned long long)sessionLocalId);
@@ -261,6 +265,7 @@ void loadPersistentState() {
   remoteDocumentCreated = doc["remoteDocumentCreated"] | false;
   deviceCreatedSession = doc["deviceCreatedSession"] | false;
   pendingCloudSave = doc["pendingCloudSave"] | false;
+  awaitingPhoneAck = doc["awaitingPhoneAck"] | false;
   sessionDocumentId = doc["sessionDocumentId"] | "";
   sessionLabel = doc["sessionLabel"] | "Desk focus";
   sessionLocalId = strtoull(
@@ -534,6 +539,7 @@ String buildSessionDocumentBody() {
   addFsString(fields, "sourceDeviceId", deviceUid);
   addFsTimestamp(fields, "createdAt", sessionStartedAtMs);
   addFsTimestamp(fields, "updatedAt", epochMillis());
+  if (!focusActive) addFsInteger(fields, "deviceRetryAtMs", epochMillis());
 
   String payload;
   serializeJson(body, payload);
@@ -588,7 +594,7 @@ bool syncSessionDocument() {
   // The Android app created this document already, or the ESP created it earlier.
   String url = focusSessionUrl() +
     "?updateMask.fieldPaths=status&updateMask.fieldPaths=endedAtMs"
-    "&updateMask.fieldPaths=updatedAt";
+    "&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=deviceRetryAtMs";
 
   int code = httpsRequest("PATCH", url, payload, response);
   if (code >= 200 && code < 300) return true;
