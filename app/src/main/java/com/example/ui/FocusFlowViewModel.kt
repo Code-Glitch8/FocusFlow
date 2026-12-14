@@ -36,6 +36,8 @@ import com.example.data.remote.CloudSyncUiState
 import com.example.data.remote.CloudWorkspaceCoordinator
 import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.remote.FocusFlowPlatformBridge
+import com.example.data.remote.FocusClockSyncRepository
+import com.example.data.remote.FocusClockDevice
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
 import com.example.domain.BlockPolicy
@@ -132,7 +134,9 @@ data class FocusFlowUiState(
     val userEmail: String? = null,
     val userDisplayName: String? = null,
     val cloudSyncState: CloudSyncUiState<CloudSyncSummary> = CloudSyncUiState.Loading,
-    val cloudSyncBusy: Boolean = false
+    val cloudSyncBusy: Boolean = false,
+    val pairedFocusClockDeviceId: String = "",
+    val focusClockSyncMessage: String? = null
 ) {
     val currentQuote: StudyQuote
         get() = SeedData.STUDY_QUOTES[quoteIndex % SeedData.STUDY_QUOTES.size]
@@ -154,6 +158,7 @@ class FocusFlowViewModel(
     private val dao: FocusFlowDao,
     private val repository: FocusFlowRepository,
     private val firestoreRepository: FirestoreSyncRepository,
+    private val focusClockRepository: FocusClockSyncRepository,
     private val platformBridge: FocusFlowPlatformBridge,
     private val currentUserId: String,
     private val userEmail: String?,
@@ -182,6 +187,8 @@ class FocusFlowViewModel(
     private val _summaryError = MutableStateFlow<String?>(null)
     private val _providerTestStatus = MutableStateFlow<String?>(null)
     private val _cloudSyncBusy = MutableStateFlow(false)
+    private val _focusClockDeviceId = MutableStateFlow("")
+    private val _focusClockSyncMessage = MutableStateFlow<String?>(null)
     private val _toast = MutableStateFlow<String?>(null)
     private val _tasksSubTab = MutableStateFlow(TasksSubTab.TODAY)
     private val _dailyTodoBusy = MutableStateFlow(false)
@@ -260,8 +267,8 @@ class FocusFlowViewModel(
         combine(_aiNotice, _summaryGenId, _summaryError, _providerTestStatus, _tasksSubTab) { an, sg, se, pt, tst ->
             ExtraAiTransient(an, sg, se, pt, tst)
         },
-        combine(cloudSummaryFlow, _cloudSyncBusy) { cloudState, busy ->
-            CloudTransient(cloudState, busy)
+        combine(cloudSummaryFlow, _cloudSyncBusy, _focusClockDeviceId, _focusClockSyncMessage) { cloudState, busy, deviceId, clockMessage ->
+            CloudTransient(cloudState, busy, deviceId, clockMessage)
         }
     ) { nav, banner, voiceAi, extraAi, cloud ->
         AllTransient(nav, banner, voiceAi, extraAi, cloud)
@@ -345,7 +352,9 @@ class FocusFlowViewModel(
             userEmail = userEmail,
             userDisplayName = userDisplayName,
             cloudSyncState = tr.cloud.state,
-            cloudSyncBusy = tr.cloud.busy
+            cloudSyncBusy = tr.cloud.busy,
+            pairedFocusClockDeviceId = tr.cloud.focusClockDeviceId,
+            focusClockSyncMessage = tr.cloud.focusClockMessage
         )
     }.stateIn(
         scope = viewModelScope,
@@ -354,6 +363,19 @@ class FocusFlowViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            focusClockRepository.observePairedDevices(currentUserId).collect { devices ->
+                val device = devices.firstOrNull()
+                _focusClockDeviceId.value = device?.deviceId.orEmpty()
+                if (device != null && _focusClockSyncMessage.value.isNullOrBlank()) {
+                    _focusClockSyncMessage.value = if (device.online) {
+                        "Focus Clock paired and online."
+                    } else {
+                        "Focus Clock paired; waiting for the ESP8266 to connect."
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             repository.ensureSeeded()
             syncWorkspaceWithCloud(showSuccessToast = false)
@@ -390,6 +412,62 @@ class FocusFlowViewModel(
             } finally {
                 _cloudSyncBusy.value = false
             }
+        }
+    }
+
+    fun pairFocusClockDevice(deviceId: String) {
+        viewModelScope.launch {
+            runCatching { focusClockRepository.pairDevice(currentUserId, deviceId) }
+                .onSuccess {
+                    _focusClockDeviceId.value = deviceId.trim()
+                    _focusClockSyncMessage.value = "Focus Clock paired. Keep the ESP8266 connected to Wi-Fi."
+                    _toast.value = "Focus Clock paired successfully."
+                }
+                .onFailure { error ->
+                    _focusClockSyncMessage.value = error.localizedMessage ?: "Could not pair Focus Clock."
+                    _toast.value = _focusClockSyncMessage.value
+                }
+        }
+    }
+
+    fun unpairFocusClockDevice() {
+        val deviceId = _focusClockDeviceId.value
+        if (deviceId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { focusClockRepository.unpairDevice(currentUserId, deviceId) }
+                .onSuccess {
+                    _focusClockDeviceId.value = ""
+                    _focusClockSyncMessage.value = "Focus Clock unpaired."
+                    _toast.value = "Focus Clock disconnected."
+                }
+                .onFailure { error ->
+                    _focusClockSyncMessage.value = error.localizedMessage ?: "Could not unpair Focus Clock."
+                }
+        }
+    }
+
+    private suspend fun sendSessionStartToFocusClock(sessionId: Long) {
+        val deviceId = _focusClockDeviceId.value
+        if (deviceId.isBlank()) return
+        val session = dao.getSessionById(sessionId) ?: return
+        runCatching {
+            focusClockRepository.publishStartCommand(currentUserId, deviceId, session)
+        }.onSuccess {
+            _focusClockSyncMessage.value = "Focus session sent to the ESP8266 clock."
+        }.onFailure { error ->
+            _focusClockSyncMessage.value = "Phone focus is active; clock sync pending: ${error.localizedMessage ?: "cloud error"}"
+        }
+    }
+
+    private suspend fun sendSessionStopToFocusClock(sessionId: Long, endedAtMs: Long) {
+        val deviceId = _focusClockDeviceId.value
+        if (deviceId.isBlank()) return
+        runCatching {
+            focusClockRepository.publishStopCommand(currentUserId, deviceId, sessionId, endedAtMs)
+        }.onSuccess {
+            _focusClockSyncMessage.value = "Stop command sent to the ESP8266 clock."
+        }.onFailure { error ->
+            _focusClockSyncMessage.value = "Session saved in FocusFlow; clock will sync when cloud is reachable: ${error.localizedMessage ?: "cloud error"}"
         }
     }
 
@@ -643,6 +721,7 @@ class FocusFlowViewModel(
             platformBridge.refreshWidgets()
             if (sessionId > 0L) {
                 cloudCoordinator.syncSessionById(currentUserId, sessionId)
+                sendSessionStartToFocusClock(sessionId)
                 if (uiState.value.settings.autoLaunchSnapGpt) {
                     val pkg = uiState.value.settings.snapGptPackage
                     val launched = platformBridge.launchPackage(pkg)
@@ -996,6 +1075,7 @@ class FocusFlowViewModel(
             }
             if (sessionId > 0L) {
                 cloudCoordinator.syncSessionById(currentUserId, sessionId)
+                sendSessionStartToFocusClock(sessionId)
             }
             _backStack.value = emptyList()
             _route.value = FocusRoute.Tab(if (launchMinimized) TopTab.HOME else TopTab.FOCUS)
@@ -1073,6 +1153,7 @@ class FocusFlowViewModel(
         viewModelScope.launch {
             repository.completeSession(sessionId, endedAtMs, abandoned)
             cloudCoordinator.syncSessionById(currentUserId, sessionId)
+            sendSessionStopToFocusClock(sessionId, endedAtMs)
             platformBridge.refreshWidgets()
             _backStack.value = listOf(FocusRoute.Tab(TopTab.HOME))
             _route.value = FocusRoute.SessionSummary(sessionId)
@@ -1680,6 +1761,7 @@ class FocusFlowViewModel(
             )
             if (sessionId > 0L) {
                 cloudCoordinator.syncSessionById(currentUserId, sessionId)
+                sendSessionStartToFocusClock(sessionId)
                 _backStack.value = emptyList()
                 _route.value = FocusRoute.Tab(TopTab.FOCUS)
                 platformBridge.refreshWidgets()
@@ -1715,6 +1797,7 @@ class FocusFlowViewModel(
                     dao = dao,
                     repository = FocusFlowRepository(dao, settingsStore),
                     firestoreRepository = FirestoreSyncRepository(firestore),
+                    focusClockRepository = FocusClockSyncRepository(firestore),
                     platformBridge = FocusFlowPlatformBridge(application),
                     currentUserId = currentUserId,
                     userEmail = userEmail,
@@ -1792,7 +1875,9 @@ private data class ExtraAiTransient(
 
 private data class CloudTransient(
     val state: CloudSyncUiState<CloudSyncSummary>,
-    val busy: Boolean
+    val busy: Boolean,
+    val focusClockDeviceId: String,
+    val focusClockMessage: String?
 )
 
 private data class AllTransient(
