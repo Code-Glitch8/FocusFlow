@@ -23,6 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -44,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import com.example.data.remote.CloudSyncUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,8 +60,13 @@ fun SettingsScreen(
     onToggleStrictDefault: (Boolean) -> Unit,
     onNavigate: (FocusRoute) -> Unit,
     onSyncCloudNow: () -> Unit = {},
+    onPairFocusClock: (String) -> Unit = {},
+    onUnpairFocusClock: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
+    var focusClockDeviceId by remember(state.pairedFocusClockDeviceId) {
+        mutableStateOf(state.pairedFocusClockDeviceId)
+    }
     val activeAiBadge = state.activeProvider?.name ?: "Built-in Gemini"
     val blockedCount = state.blockedApps.size + if (state.settings.blockYoutubeApp) 1 else 0
 
@@ -144,6 +154,68 @@ fun SettingsScreen(
                         Text("Sign out")
                     }
                 }
+            }
+        }
+
+        item {
+            FocusFlowCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader("ESP8266 Focus Clock")
+                Text(
+                    "Pair your NodeMCU ESP8266 desk clock. It mirrors phone focus sessions and can also start a session with its physical button.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = focusClockDeviceId,
+                    onValueChange = { focusClockDeviceId = it },
+                    modifier = Modifier.fillMaxWidth().testTag("focus_clock_device_uid"),
+                    singleLine = true,
+                    label = { Text("ESP8266 device UID") },
+                    placeholder = { Text("Paste the UID printed in Serial Monitor") }
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { onPairFocusClock(focusClockDeviceId.trim()) },
+                        enabled = focusClockDeviceId.trim().length >= 20,
+                        modifier = Modifier.weight(1f).testTag("focus_clock_pair")
+                    ) {
+                        Text(if (state.pairedFocusClockDeviceId.isBlank()) "Pair clock" else "Update pairing")
+                    }
+                    OutlinedButton(
+                        onClick = onUnpairFocusClock,
+                        enabled = state.pairedFocusClockDeviceId.isNotBlank(),
+                        modifier = Modifier.weight(1f).testTag("focus_clock_unpair")
+                    ) {
+                        Text("Unpair")
+                    }
+                }
+                if (state.pairedFocusClockDeviceId.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Paired device: ${state.pairedFocusClockDeviceId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                state.focusClockSyncMessage?.let { message ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "The ESP8266 must use the same Wi-Fi network and be signed in with Firebase Anonymous Authentication. The device UID is printed once in its Serial Monitor.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
