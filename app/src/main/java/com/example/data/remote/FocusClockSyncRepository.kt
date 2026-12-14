@@ -62,12 +62,8 @@ class FocusClockSyncRepository(
         requireOwner(userId)
         val deviceId = validateDeviceId(rawDeviceId)
         val registryRef = firestore.collection("deviceRegistry").document(deviceId)
-        val existing = registryRef.get().await()
-        val existingOwner = existing.getString("ownerUid")
-        check(existingOwner.isNullOrBlank() || existingOwner == userId) {
-            "This Focus Clock is already paired with another FocusFlow account. Unpair it there first."
-        }
-
+        // A conflicting pairing is rejected by Firestore Security Rules. Avoid a
+        // pre-read because an unpaired UID must not be readable by other accounts.
         val deviceRef = firestore.collection("users").document(userId)
             .collection("focusDevices").document(deviceId)
         val batch = firestore.batch()
