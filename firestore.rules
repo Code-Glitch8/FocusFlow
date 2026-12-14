@@ -314,8 +314,7 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(sessionId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) &&
-                         isValidId(sessionId) &&
+        allow create: if isValidId(sessionId) &&
                          incoming().keys().hasAll(['localId', 'label', 'mode', 'status', 'startedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'sourceDeviceId', 'deviceRetryAtMs', 'summaryText', 'summaryProvider', 'sessionTasks', 'createdAt', 'updatedAt']) &&
                          isValidFocusSession(incoming()) &&
