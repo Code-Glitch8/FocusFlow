@@ -29,6 +29,21 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function deviceRegistryPath(deviceId) {
+      return /databases/$(database)/documents/deviceRegistry/$(deviceId);
+    }
+
+    // An ESP device authenticates with Firebase Anonymous Authentication. Its UID
+    // must match the registry document ID and the owner must have explicitly paired it.
+    function isPairedDevice(userId, deviceId) {
+      return isSignedIn() &&
+             request.auth.uid == deviceId &&
+             exists(deviceRegistryPath(deviceId)) &&
+             get(deviceRegistryPath(deviceId)).data.deviceId == deviceId &&
+             get(deviceRegistryPath(deviceId)).data.ownerUid == userId &&
+             get(deviceRegistryPath(deviceId)).data.enabled == true;
+    }
+
     function isValidTimestamp(val) {
       return val is timestamp && val <= request.time;
     }
@@ -70,6 +85,7 @@ service cloud.firestore {
              (!('endedAtMs' in data) || (data.endedAtMs is int && data.endedAtMs >= data.startedAtMs)) &&
              data.breakMsCompleted is int && data.breakMsCompleted >= 0 &&
              data.strictMode is bool &&
+             (!('sourceDeviceId' in data) || (data.sourceDeviceId is string && data.sourceDeviceId.size() >= 20 && data.sourceDeviceId.size() <= 128)) &&
              (!('summaryText' in data) || (data.summaryText is string && data.summaryText.size() <= 4000)) &&
              (!('summaryProvider' in data) || (data.summaryProvider is string && data.summaryProvider.size() <= 120)) &&
              (!('sessionTasks' in data) || (data.sessionTasks is list && data.sessionTasks.size() <= 50)) &&
@@ -192,6 +208,24 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    // Device UID registry: owner can pair/unpair; the anonymous device can only
+    // read its own registry entry to discover the owning FocusFlow account.
+    match /deviceRegistry/{deviceId} {
+      allow get: if isSignedIn() &&
+        ((request.auth.uid == deviceId && resource.data.deviceId == deviceId) ||
+         resource.data.ownerUid == request.auth.uid);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        request.resource.data.deviceId == deviceId &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.enabled == true;
+      allow update: if isSignedIn() &&
+        resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.deviceId == deviceId;
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -238,6 +272,42 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(taskId);
       }
 
+      // ESP8266 Focus Clock devices paired to this Google account.
+      match /focusDevices/{deviceId} {
+        allow get: if isOwner(userId) || isPairedDevice(userId, deviceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          request.resource.data.deviceId == deviceId &&
+          request.resource.data.enabled == true;
+        allow update: if (
+          isOwner(userId) &&
+          request.resource.data.deviceId == deviceId
+        ) || (
+          isPairedDevice(userId, deviceId) &&
+          request.resource.data.deviceId == deviceId &&
+          request.resource.data.enabled == true &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['online', 'lastAckCommandId', 'lastSeenAt', 'updatedAt']) &&
+          request.resource.data.lastSeenAt is timestamp &&
+          request.resource.data.lastSeenAt <= request.time &&
+          request.resource.data.updatedAt is timestamp &&
+          request.resource.data.updatedAt <= request.time
+        );
+        allow delete: if isOwner(userId);
+
+        match /commands/{commandId} {
+          allow get: if isOwner(userId) || isPairedDevice(userId, deviceId);
+          allow list: if false;
+          allow create, update: if isOwner(userId) &&
+            commandId == 'current' &&
+            request.resource.data.commandId is string &&
+            request.resource.data.action in ['START', 'STOP'] &&
+            request.resource.data.issuedAtMs is int &&
+            request.resource.data.createdAt is timestamp;
+          allow delete: if isOwner(userId);
+        }
+      }
+
       // Subcollection: focusSessions
       match /focusSessions/{sessionId} {
         allow get: if isOwner(userId) && isValidId(sessionId);
@@ -246,8 +316,11 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(sessionId) &&
                          incoming().keys().hasAll(['localId', 'label', 'mode', 'status', 'startedAtMs', 'breakMsCompleted', 'strictMode', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'summaryText', 'summaryProvider', 'sessionTasks', 'createdAt', 'updatedAt']) &&
-                         isValidFocusSession(incoming());
+                         incoming().keys().hasOnly(['localId', 'label', 'mode', 'status', 'plannedDurationMinutes', 'startedAtMs', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'sourceDeviceId', 'summaryText', 'summaryProvider', 'sessionTasks', 'createdAt', 'updatedAt']) &&
+                         isValidFocusSession(incoming()) &&
+                         (isOwner(userId) ||
+                          (('sourceDeviceId' in incoming()) &&
+                           isPairedDevice(userId, incoming().sourceDeviceId)));
 
         allow update: if isOwner(userId) &&
                          isValidId(sessionId) &&
@@ -255,10 +328,25 @@ service cloud.firestore {
                          incoming().localId == existing().localId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().startedAtMs == existing().startedAtMs &&
-                         // Terminal status locking: once COMPLETED or ABANDONED, status cannot transition back to ACTIVE
-                         (existing().status == 'ACTIVE' || incoming().status == existing().status) && (
-                           (existing().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'mode', 'status', 'plannedDurationMinutes', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'summaryText', 'summaryProvider', 'sessionTasks', 'updatedAt'])) ||
-                           (existing().status in ['COMPLETED', 'ABANDONED'] && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'plannedDurationMinutes', 'breakMsCompleted', 'summaryText', 'summaryProvider', 'sessionTasks', 'updatedAt']))
+                         (
+                           (
+                             isOwner(userId) &&
+                             // Terminal status locking: once COMPLETED or ABANDONED, status cannot transition back to ACTIVE.
+                             (existing().status == 'ACTIVE' || incoming().status == existing().status) && (
+                               (existing().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'mode', 'status', 'plannedDurationMinutes', 'endedAtMs', 'breakMsCompleted', 'strictMode', 'sourceDeviceId', 'summaryText', 'summaryProvider', 'sessionTasks', 'updatedAt'])) ||
+                               (existing().status in ['COMPLETED', 'ABANDONED'] && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'plannedDurationMinutes', 'breakMsCompleted', 'summaryText', 'summaryProvider', 'sessionTasks', 'updatedAt']))
+                             )
+                           ) ||
+                           (
+                             ('sourceDeviceId' in existing()) &&
+                             isPairedDevice(userId, existing().sourceDeviceId) &&
+                             request.auth.uid == existing().sourceDeviceId &&
+                             existing().status == 'ACTIVE' &&
+                             incoming().sourceDeviceId == existing().sourceDeviceId &&
+                             incoming().status in ['COMPLETED', 'ABANDONED'] &&
+                             incoming().endedAtMs is int &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAtMs', 'updatedAt'])
+                           )
                          );
 
         allow delete: if isOwner(userId) && isValidId(sessionId);
