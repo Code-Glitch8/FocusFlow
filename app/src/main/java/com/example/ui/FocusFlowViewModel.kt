@@ -377,6 +377,11 @@ class FocusFlowViewModel(
             }
         }
         viewModelScope.launch {
+            focusClockRepository.observeAndAcknowledgeCompletedSessions(currentUserId)
+                .catch { error -> Log.w(TAG, "Focus Clock phone acknowledgement listener stopped", error) }
+                .collect { }
+        }
+        viewModelScope.launch {
             repository.ensureSeeded()
             syncWorkspaceWithCloud(showSuccessToast = false)
         }
