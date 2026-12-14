@@ -492,7 +492,7 @@ bool refreshOwnerFromRegistry() {
 }
 
 void updateDevicePresence(bool online) {
-  if (!ownerUid.length() || !ensureAuthenticated()) return;
+  if (!ownerUid.length() || !clockIsValid() || !ensureAuthenticated()) return;
 
   DynamicJsonDocument body(1024);
   JsonObject fields = body.createNestedObject("fields");
@@ -863,7 +863,7 @@ void loop() {
       ensureAuthenticated();
     }
 
-    if (deviceUid.length() && !ownerUid.length() &&
+    if (deviceUid.length() &&
         (unsigned long)(millis() - lastRegistryPollMs) >= REGISTRY_POLL_MS) {
       lastRegistryPollMs = millis();
       refreshOwnerFromRegistry();
