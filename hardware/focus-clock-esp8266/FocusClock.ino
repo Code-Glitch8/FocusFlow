@@ -604,8 +604,60 @@ bool syncSessionDocument() {
   return false;
 }
 
+bool checkPhoneSessionAcknowledgement() {
+  if (!awaitingPhoneAck || !ownerUid.length() || !sessionDocumentId.length() ||
+      !ensureAuthenticated()) return false;
+
+  String response;
+  int code = httpsRequest("GET", deviceDocumentUrl(), "", response);
+  if (code < 200 || code >= 300) return false;
+
+  DynamicJsonDocument doc(2048);
+  if (deserializeJson(doc, response)) return false;
+  JsonObjectConst fields = doc["fields"].as<JsonObjectConst>();
+  String acknowledgedSession = readFsString(fields["lastSessionAckId"]);
+
+  if (acknowledgedSession != sessionDocumentId) return false;
+
+  awaitingPhoneAck = false;
+  pendingCloudSave = false;
+  failedSaveAttempts = 0;
+  lastSaveAttemptMs = 0;
+  savePersistentState();
+
+  if (!focusActive) {
+    showSavedMessage = true;
+    savedMessageStartedMs = millis();
+  }
+
+  Serial.println("FocusFlow Android acknowledged the completed session.");
+  return true;
+}
+
+bool nudgePhoneAppToRetryAcknowledgement() {
+  if (!ownerUid.length() || !sessionDocumentId.length() ||
+      !ensureAuthenticated() || !clockIsValid()) return false;
+
+  DynamicJsonDocument body(512);
+  JsonObject fields = body.createNestedObject("fields");
+  addFsInteger(fields, "deviceRetryAtMs", epochMillis());
+  addFsTimestamp(fields, "updatedAt", epochMillis());
+
+  String payload;
+  serializeJson(body, payload);
+
+  String url = focusSessionUrl() +
+    "?updateMask.fieldPaths=deviceRetryAtMs&updateMask.fieldPaths=updatedAt";
+  String response;
+  int code = httpsRequest("PATCH", url, payload, response);
+
+  if (code >= 200 && code < 300) return true;
+  Serial.printf("Phone acknowledgement retry nudge failed: HTTP %d\n", code);
+  return false;
+}
+
 void attemptPendingSave(bool forceNow = false) {
-  if (!pendingCloudSave || !ownerUid.length()) return;
+  if ((!pendingCloudSave && !awaitingPhoneAck) || !ownerUid.length()) return;
 
   unsigned long now = millis();
   unsigned long retryDelay = failedSaveAttempts <= 1
@@ -617,19 +669,40 @@ void attemptPendingSave(bool forceNow = false) {
 
   lastSaveAttemptMs = now;
 
-  if (syncSessionDocument()) {
-    pendingCloudSave = false;
-    failedSaveAttempts = 0;
+  if (awaitingPhoneAck && !pendingCloudSave) {
+    bool nudged = nudgePhoneAppToRetryAcknowledgement();
+    failedSaveAttempts++;
     savePersistentState();
 
-    if (!focusActive) {
-      showSavedMessage = true;
-      savedMessageStartedMs = millis();
-    }
+    if (nudged) checkPhoneSessionAcknowledgement();
 
-    Serial.println("Focus session acknowledged by Firestore.");
+    Serial.printf("Waiting for Android acknowledgement; retry count %lu\n",
+      (unsigned long)failedSaveAttempts);
+    return;
+  }
+
+  if (pendingCloudSave && syncSessionDocument()) {
+    remoteDocumentCreated = true;
+    pendingCloudSave = false;
+
+    if (!focusActive) {
+      // Firestore has the completed record. Keep it queued until the Android
+      // app acknowledges that its real-time listener processed this session.
+      awaitingPhoneAck = true;
+      failedSaveAttempts = 1;
+      lastSaveAttemptMs = millis();
+      savePersistentState();
+      checkPhoneSessionAcknowledgement();
+      Serial.println("Cloud stored session; waiting for Android phone acknowledgement.");
+    } else {
+      awaitingPhoneAck = false;
+      failedSaveAttempts = 0;
+      lastSaveAttemptMs = 0;
+      savePersistentState();
+      Serial.println("Active focus session synced to Firestore.");
+    }
     updateDevicePresence(true);
-  } else {
+  } else if (pendingCloudSave) {
     failedSaveAttempts++;
     pendingCloudSave = true;
     savePersistentState();
