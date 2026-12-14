@@ -454,6 +454,8 @@ fun FocusFlowApp(
                                     onToggleBubble = { b -> viewModel.updateSettings { it.copy(assistantBubbleEnabled = b) } },
                                     onToggleStrictDefault = { s -> viewModel.updateSettings { it.copy(strictDefault = s) } },
                                     onNavigate = viewModel::navigateTo,
+                                    onPairFocusClock = viewModel::pairFocusClockDevice,
+                                    onUnpairFocusClock = viewModel::unpairFocusClockDevice,
                                     onSignOut = onSignOut
                                 )
                             }
