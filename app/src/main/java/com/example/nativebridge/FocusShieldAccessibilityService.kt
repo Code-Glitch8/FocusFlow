@@ -21,6 +21,7 @@ import com.example.model.YouTubeScreenKind
 class FocusShieldAccessibilityService : AccessibilityService() {
 
     private var lastTriggerMs: Long = 0L
+    private var lastShieldPackage: String? = null
     private var wasMutedForShorts: Boolean = false
     private var foregroundPackage: String? = null
     private var lastUsageTickElapsed: Long = 0L
@@ -282,8 +283,14 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         isYoutubeApp: Boolean
     ) {
         val now = System.currentTimeMillis()
-        if (now - lastTriggerMs < 1200L) return
+
+        // Always leave the blocked app immediately. Only throttle shield UI launches:
+        // repeated accessibility events during one transition otherwise cause flicker.
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        val shouldShowShield = pkg != lastShieldPackage || now - lastTriggerMs >= 1_500L
+        if (!shouldShowShield) return
         lastTriggerMs = now
+        lastShieldPackage = pkg
 
         val alert = ActiveShieldAlert(
             packageName = pkg,
