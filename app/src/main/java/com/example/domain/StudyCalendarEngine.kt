@@ -190,7 +190,7 @@ object StudyCalendarEngine {
             Calendar.THURSDAY,
             Calendar.FRIDAY
         )
-        // PW Class: Mon-Sat (except holidays & user off-days) 4:00 PM - 8:30 PM
+        // PW Classes: Mon-Sat (except holidays & user off-days) 4:00 PM - 9:00 PM
         val isPwWeekday = dayOfWeek in setOf(
             Calendar.MONDAY,
             Calendar.TUESDAY,
@@ -420,7 +420,7 @@ object StudyCalendarEngine {
     /**
      * Generates a distributed schedule of study events respecting:
      * - School (7:00 AM - 3:00 PM Mon-Fri) + 1h pre/post buffer (6:00 AM - 4:00 PM)
-     * - PW Live Classes (4:00 PM - 8:30 PM Mon-Sat) + 1h pre-class buffer (3:00 PM - 4:00 PM) + 45m post-class rest buffer (8:30 PM - 9:15 PM)
+     * - Three PW Live Classes (4:00 PM, 5:45 PM and 7:30 PM; 90m each) + 1h pre-class buffer (3:00 PM - 4:00 PM) + 45m post-class rest (9:00 PM - 9:45 PM)
      * - Indian National Holidays & User Off-Days (completely free, no protection or buffers)
      * - Existing study events so tasks don't overlap.
      */
@@ -488,7 +488,7 @@ object StudyCalendarEngine {
                 }
             }
 
-            val postPwStartMin = PW_CLASS_END_DEFAULT_MINUTES + PW_POST_REST_BUFFER_MINUTES // 21:15 (9:15 PM)
+            val postPwStartMin = PW_CLASS_END_DEFAULT_MINUTES + PW_POST_REST_BUFFER_MINUTES // 21:45 (9:45 PM)
             val candidateStartMinutes = when {
                 !status.hasSchoolProtection && !status.hasPwProtection -> {
                     // Full free day (National holiday, Sunday, or User off-day): no school/PW buffers
@@ -496,13 +496,13 @@ object StudyCalendarEngine {
                         (6 * 60..22 * 60 step 30).toList()
                 }
                 !status.hasSchoolProtection && status.hasPwProtection -> {
-                    // Saturday (PW 4-8:30 PM + 1h pre 3-4 PM + 45m rest 8:30-9:15 PM)
+                    // Saturday (PW 4-9 PM + 1h pre 3-4 PM + 45m rest until 9:45 PM)
                     listOf(10 * 60, 11 * 60 + 30, 13 * 60, postPwStartMin, postPwStartMin + 45, 8 * 60 + 30) +
                         (6 * 60..14 * 60 + 45 step 15).toList() +
                         (postPwStartMin..23 * 60 + 30 step 15).toList()
                 }
                 else -> {
-                    // Mon-Fri (School 7a-3p + 1h buf 6a-4p & PW 4-8:30p + 45m rest until 9:15 PM)
+                    // Mon-Fri (School 7a-3p + 1h buf 6a-4p & PW 4-9p + 45m rest until 9:45 PM)
                     listOf(postPwStartMin, postPwStartMin + 45, postPwStartMin + 90, 22 * 60 + 45, 23 * 60 + 15) +
                         (postPwStartMin..23 * 60 + 45 step 15).toList() +
                         (0..5 * 60 step 30).toList()
