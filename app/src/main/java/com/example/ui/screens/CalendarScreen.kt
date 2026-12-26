@@ -231,7 +231,7 @@ fun CalendarScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Speak or type goals & off-days (e.g. 'On the 3rd do 30 Physics PYQs', 'Friday is a holiday for me, plan 7 days'). School (7 AM–3 PM Mon–Fri) & PW (4–8:30 PM Mon–Sat) include a 1h buffer before/between classes plus a 45m rest buffer until 9:15 PM, skipping Sundays, Indian holidays & your off-days.",
+                    text = "Speak or type goals & off-days (e.g. 'On the 3rd do 30 Physics PYQs', 'Friday is a holiday for me, plan 7 days'). School (7 AM–3 PM Mon–Fri) & three PW classes (4:00, 5:45 and 7:30 PM) include a 1h pre-class buffer plus a 45m rest buffer until 9:45 PM, skipping Sundays, Indian holidays & your off-days.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -335,8 +335,8 @@ fun CalendarScreen(
                         selectedDayStatus.indianHolidayName != null -> "${selectedDayStatus.indianHolidayName} · Free Day"
                         selectedDayStatus.isUserOffDay -> "Declared Off Day · Protection Off"
                         selectedDayStatus.isSunday -> "Sunday Weekend · Free Day"
-                        selectedDayStatus.hasSchoolProtection && selectedDayStatus.hasPwProtection -> "School 7a–3p & PW 4–8:30p Protected"
-                        selectedDayStatus.hasPwProtection -> "PW 4–8:30 PM Protected (No School)"
+                        selectedDayStatus.hasSchoolProtection && selectedDayStatus.hasPwProtection -> "School 7a–3p & PW 4–9p Protected"
+                        selectedDayStatus.hasPwProtection -> "PW 4–9 PM Protected (No School)"
                         else -> "Open Study Day"
                     }
                     Surface(
