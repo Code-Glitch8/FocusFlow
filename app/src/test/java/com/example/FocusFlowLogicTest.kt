@@ -269,7 +269,7 @@ class FocusFlowLogicTest {
         assertFalse(satInfo.hasSchoolProtection)
         assertTrue(satInfo.hasPwProtection)
 
-        // Study events NEVER overlap School (7a-3p + 1h buffers 6a-4p) or PW (4p-8:30p + 1h pre 3-4p + 45m rest until 9:45 PM)
+        // Study events NEVER overlap School (7a-3p + 1h buffers 6a-4p) or PW (4p-9p + 1h pre 3-4p + 45m rest until 9:45 PM)
         studyEvents.forEach { ev ->
             val info = StudyCalendarEngine.inspectDay(ev.startDateTime)
             val evCal = java.util.Calendar.getInstance(tz).apply { timeInMillis = ev.startDateTime }
