@@ -45,6 +45,7 @@ class TodayTodoWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             ACTION_TOGGLE_TODO_WIDGET_ITEM -> {
                 val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
+                val subtaskId = intent.getLongExtra(EXTRA_SUBTASK_ID, -1L)
                 if (taskId <= 0L) return
                 val pendingResult = goAsync()
                 scope.launch {
@@ -52,23 +53,41 @@ class TodayTodoWidgetProvider : AppWidgetProvider() {
                         val db = FocusFlowDatabase.getInstance(appContext)
                         val dao = db.dao()
                         val repo = FocusFlowRepository(dao, SettingsDataStore(appContext))
-                        val target = dao.getStudyTasksOnce().find { it.id == taskId }
-                        if (target != null) {
-                            repo.toggleStudyTaskDone(target)
+                        val tasksBefore = dao.getStudyTasksOnce()
+                        val subtasksBefore = dao.getSubtasksOnce()
+                        val parentTask = tasksBefore.find { it.id == taskId }
+
+                        if (subtaskId > 0L) {
+                            val targetSubtask = subtasksBefore.find {
+                                it.id == subtaskId && it.taskId == taskId
+                            }
+                            if (targetSubtask != null) {
+                                repo.toggleSubtaskDone(targetSubtask)
+                            }
+                        } else if (parentTask != null) {
+                            repo.toggleStudyTaskDone(parentTask)
+                        }
+
+                        val updatedTask = dao.getStudyTasksOnce().find { it.id == taskId }
+                        if (updatedTask != null) {
+                            val updatedSubtasks = dao.getSubtasksOnce().filter { it.taskId == taskId }
                             val user = Firebase.auth.currentUser
                             if (user != null) {
-                                val updated = dao.getStudyTasksOnce().find { it.id == taskId }
-                                if (updated != null) {
-                                    val subjName = updated.subjectId?.let { sId ->
-                                        dao.getSubjectsOnce().find { it.id == sId }?.name
-                                    }.orEmpty()
-                                    val firestore = FirebaseFirestore.getInstance(
-                                        appContext.getString(R.string.firestore_database_id)
-                                    )
-                                    FirestoreSyncRepository(firestore).upsertStudyTask(user.uid, updated, subjName)
-                                }
+                                val subjectName = updatedTask.subjectId?.let { subjectId ->
+                                    dao.getSubjectsOnce().find { it.id == subjectId }?.name
+                                }.orEmpty()
+                                val firestore = FirebaseFirestore.getInstance(
+                                    appContext.getString(R.string.firestore_database_id)
+                                )
+                                FirestoreSyncRepository(firestore).upsertStudyTask(
+                                    user.uid,
+                                    updatedTask,
+                                    subjectName,
+                                    updatedSubtasks
+                                )
                             }
                         }
+
                         val ids = mgr.getAppWidgetIds(ComponentName(appContext, TodayTodoWidgetProvider::class.java))
                         updateWidgetsInternal(appContext, mgr, ids)
                     } finally {
@@ -94,6 +113,7 @@ class TodayTodoWidgetProvider : AppWidgetProvider() {
         const val ACTION_TOGGLE_TODO_WIDGET_ITEM = "com.example.action.TOGGLE_TODO_WIDGET_ITEM"
         const val ACTION_REFRESH_TODO_WIDGET = "com.example.action.REFRESH_TODO_WIDGET"
         const val EXTRA_TASK_ID = "extra_todo_task_id"
+        const val EXTRA_SUBTASK_ID = "extra_todo_subtask_id"
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
