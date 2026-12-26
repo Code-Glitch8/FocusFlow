@@ -49,13 +49,9 @@ object ShieldOverlayManager {
         val appContext = context.applicationContext
         ShieldStateBridge.triggerAlert(alert)
 
-        if (Settings.canDrawOverlays(appContext)) {
-            mainHandler.post {
-                attachOverlay(appContext, alert)
-            }
-        }
-
-        // Launch dedicated ShieldBlockActivity as fallback
+        // Use one blocking surface only. Showing both an overlay and an Activity
+        // produced duplicate surfaces and visible flicker on some launchers.
+        // ShieldBlockActivity is the persistent, full-screen shield.
         val shieldIntent = Intent(appContext, ShieldBlockActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -217,26 +213,6 @@ object ShieldOverlayManager {
             }
         }
         card.addView(closeYtBtn)
-
-        val allowShortsBtn = Button(context).apply {
-            text = "Allow Shorts for this session"
-            isAllCaps = false
-            setTextColor(Color.parseColor("#7FD6C2"))
-            setBackgroundColor(Color.TRANSPARENT)
-            setOnClickListener {
-                ioScope.launch {
-                    val repo = FocusFlowRepository(
-                        FocusFlowDatabase.getInstance(context).dao(),
-                        SettingsDataStore(context)
-                    )
-                    repo.updateSettings { it.copy(blockYoutubeShorts = com.example.model.ShortsMode.OFF) }
-                }
-                dismissShortsOverlay(context)
-                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                runCatching { am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
-            }
-        }
-        card.addView(allowShortsBtn)
 
         root.addView(
             card,
@@ -431,32 +407,6 @@ object ShieldOverlayManager {
             }
         }
         card.addView(closeBtn)
-
-        val unblockBtn = Button(context).apply {
-            text = if (alert.isYoutubeShorts) "Allow Shorts for now" else "Allow ${alert.appLabel} for now"
-            isAllCaps = false
-            setTextColor(Color.parseColor("#9AA4B2"))
-            setBackgroundColor(Color.TRANSPARENT)
-            setOnClickListener {
-                ioScope.launch {
-                    val repo = FocusFlowRepository(
-                        FocusFlowDatabase.getInstance(context).dao(),
-                        SettingsDataStore(context)
-                    )
-                    if (alert.isYoutubeShorts) {
-                        repo.updateSettings { it.copy(blockYoutubeShorts = com.example.model.ShortsMode.OFF) }
-                    } else {
-                        if (alert.packageName == BlockPolicy.YOUTUBE_PACKAGE) {
-                            repo.updateSettings { it.copy(blockYoutubeApp = false, blockYoutubeAppDuringBreaks = false) }
-                        }
-                        repo.toggleBlockedApp(alert.packageName, alert.appLabel, AppCategory.CUSTOM, block = false)
-                    }
-                }
-                ShieldStateBridge.clearAlert()
-                dismissOverlay(context)
-            }
-        }
-        card.addView(unblockBtn)
 
         root.addView(
             card,
