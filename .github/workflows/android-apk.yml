@@ -2,7 +2,7 @@ name: Build FocusFlow APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/esp8266-focus-clock-sync]
   workflow_dispatch:
 
 permissions:
