@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/todo_widget_subtask_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="34dp"
+    android:orientation="horizontal"
+    android:paddingStart="34dp"
+    android:paddingTop="3dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="3dp">
+
+    <TextView
+        android:id="@+id/todo_subtask_checkbox"
+        android:layout_width="24dp"
+        android:layout_height="26dp"
+        android:gravity="center"
+        android:text="☐"
+        android:textColor="#9AA4B2"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/todo_subtask_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="5dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="Subtask"
+        android:textColor="#B8C2D0"
+        android:textSize="11sp" />
+</LinearLayout>
