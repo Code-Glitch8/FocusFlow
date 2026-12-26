@@ -46,11 +46,12 @@ private class TodayTodoRemoteViewsFactory(
 
     private fun loadRows() {
         val todayKey = StudyCalendarEngine.todayDateKey()
-        val tasks = runCatching {
+        val (tasks, subtasks) = runCatching {
             runBlocking(Dispatchers.IO) {
-                FocusFlowDatabase.getInstance(context.applicationContext).dao().getStudyTasksOnce()
+                val dao = FocusFlowDatabase.getInstance(context.applicationContext).dao()
+                dao.getStudyTasksOnce() to dao.getSubtasksOnce()
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList<StudyTaskEntity>() to emptyList())
 
         val carryover = tasks
             .filter {
@@ -97,13 +98,23 @@ private class TodayTodoRemoteViewsFactory(
         views.setTextViewText(R.id.todo_item_title, task.title)
         views.setTextColor(R.id.todo_item_title, titleColor)
 
-        if (item.isCarryover) {
+        val childLines = subtasks
+            .filter { it.taskId == task.id }
+            .sortedBy { it.sortOrder }
+            .map { sub -> "    ${if (sub.done) "✓" else "•"} ${sub.title}" }
+        val subtitleLines = buildList {
+            if (item.isCarryover) {
+                add(StudyCalendarEngine.formatCarryoverSubtitle(task.effectiveDateKey(), item.todayKey))
+            }
+            addAll(childLines)
+        }
+        if (subtitleLines.isNotEmpty()) {
             views.setViewVisibility(R.id.todo_item_subtitle, View.VISIBLE)
-            views.setTextViewText(
+            views.setTextViewText(R.id.todo_item_subtitle, subtitleLines.joinToString("\n"))
+            views.setTextColor(
                 R.id.todo_item_subtitle,
-                StudyCalendarEngine.formatCarryoverSubtitle(task.effectiveDateKey(), item.todayKey)
+                if (item.isCarryover) 0xFFFF8A80.toInt() else 0xFF9AA4B2.toInt()
             )
-            views.setTextColor(R.id.todo_item_subtitle, 0xFFFF8A80.toInt())
         } else {
             views.setViewVisibility(R.id.todo_item_subtitle, View.GONE)
         }
