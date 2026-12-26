@@ -23,6 +23,7 @@ class TodayTodoWidgetService : RemoteViewsService() {
 
 private data class WidgetTodoRow(
     val task: StudyTaskEntity,
+    val subtask: SubtaskEntity? = null,
     val isCarryover: Boolean,
     val todayKey: String
 )
@@ -32,7 +33,6 @@ private class TodayTodoRemoteViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var rows: List<WidgetTodoRow> = emptyList()
-    private var subtasks: List<SubtaskEntity> = emptyList()
 
     override fun onCreate() {
         loadRows()
@@ -44,18 +44,32 @@ private class TodayTodoRemoteViewsFactory(
 
     override fun onDestroy() {
         rows = emptyList()
-        subtasks = emptyList()
     }
 
     private fun loadRows() {
         val todayKey = StudyCalendarEngine.todayDateKey()
-        val (tasks, loadedSubtasks) = runCatching {
+        val (tasks, subtasks) = runCatching {
             runBlocking(Dispatchers.IO) {
                 val dao = FocusFlowDatabase.getInstance(context.applicationContext).dao()
                 dao.getStudyTasksOnce() to dao.getSubtasksOnce()
             }
         }.getOrDefault(emptyList<StudyTaskEntity>() to emptyList())
-        subtasks = loadedSubtasks
+
+        fun rowsFor(task: StudyTaskEntity, isCarryover: Boolean): List<WidgetTodoRow> {
+            val parent = WidgetTodoRow(task = task, isCarryover = isCarryover, todayKey = todayKey)
+            val children = subtasks
+                .filter { it.taskId == task.id }
+                .sortedBy { it.sortOrder }
+                .map { subtask ->
+                    WidgetTodoRow(
+                        task = task,
+                        subtask = subtask,
+                        isCarryover = isCarryover,
+                        todayKey = todayKey
+                    )
+                }
+            return listOf(parent) + children
+        }
 
         val carryover = tasks
             .filter {
@@ -64,7 +78,7 @@ private class TodayTodoRemoteViewsFactory(
                     it.effectiveDateKey() < todayKey
             }
             .sortedWith(compareBy<StudyTaskEntity> { it.effectiveDateKey() }.thenBy { it.createdAt })
-            .map { WidgetTodoRow(task = it, isCarryover = true, todayKey = todayKey) }
+            .flatMap { rowsFor(it, true) }
 
         val today = tasks
             .filter { it.effectiveDateKey() == todayKey }
@@ -72,7 +86,7 @@ private class TodayTodoRemoteViewsFactory(
                 compareBy<StudyTaskEntity> { it.status == TaskStatus.DONE }
                     .thenByDescending { it.createdAt }
             )
-            .map { WidgetTodoRow(task = it, isCarryover = false, todayKey = todayKey) }
+            .flatMap { rowsFor(it, false) }
 
         rows = carryover + today
     }
@@ -80,10 +94,33 @@ private class TodayTodoRemoteViewsFactory(
     override fun getCount(): Int = rows.size
 
     override fun getViewAt(position: Int): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_today_todo_item)
-        val item = rows.getOrNull(position) ?: return views
+        val item = rows.getOrNull(position) ?: return RemoteViews(context.packageName, R.layout.widget_today_todo_item)
+        val subtask = item.subtask
+
+        if (subtask != null) {
+            val views = RemoteViews(context.packageName, R.layout.widget_today_todo_subtask_item)
+            val checkGlyph = if (subtask.done) "☑" else "☐"
+            views.setTextViewText(R.id.todo_subtask_checkbox, checkGlyph)
+            views.setTextColor(
+                R.id.todo_subtask_checkbox,
+                if (subtask.done) 0xFF6EA8FF.toInt() else 0xFF9AA4B2.toInt()
+            )
+            views.setTextViewText(R.id.todo_subtask_title, subtask.title)
+            views.setTextColor(
+                R.id.todo_subtask_title,
+                if (subtask.done) 0xFF7A8596.toInt() else 0xFFB8C2D0.toInt()
+            )
+            val fillInIntent = Intent().apply {
+                putExtra(TodayTodoWidgetProvider.EXTRA_TASK_ID, item.task.id)
+                putExtra(TodayTodoWidgetProvider.EXTRA_SUBTASK_ID, subtask.id)
+            }
+            views.setOnClickFillInIntent(R.id.todo_widget_subtask_row, fillInIntent)
+            return views
+        }
+
         val task = item.task
         val isDone = task.status == TaskStatus.DONE
+        val views = RemoteViews(context.packageName, R.layout.widget_today_todo_item)
 
         val checkGlyph = if (isDone) "☑" else "☐"
         val checkColor = when {
@@ -102,22 +139,11 @@ private class TodayTodoRemoteViewsFactory(
         views.setTextViewText(R.id.todo_item_title, task.title)
         views.setTextColor(R.id.todo_item_title, titleColor)
 
-        val childLines = subtasks
-            .filter { it.taskId == task.id }
-            .sortedBy { it.sortOrder }
-            .map { sub -> "    ${if (sub.done) "✓" else "•"} ${sub.title}" }
-        val subtitleLines = buildList {
-            if (item.isCarryover) {
-                add(StudyCalendarEngine.formatCarryoverSubtitle(task.effectiveDateKey(), item.todayKey))
-            }
-            addAll(childLines)
-        }
-        if (subtitleLines.isNotEmpty()) {
+        if (item.isCarryover) {
             views.setViewVisibility(R.id.todo_item_subtitle, View.VISIBLE)
-            views.setTextViewText(R.id.todo_item_subtitle, subtitleLines.joinToString("\n"))
-            views.setTextColor(
+            views.setTextViewText(
                 R.id.todo_item_subtitle,
-                if (item.isCarryover) 0xFFFF8A80.toInt() else 0xFF9AA4B2.toInt()
+                StudyCalendarEngine.formatCarryoverSubtitle(task.effectiveDateKey(), item.todayKey)
             )
         } else {
             views.setViewVisibility(R.id.todo_item_subtitle, View.GONE)
@@ -140,9 +166,12 @@ private class TodayTodoRemoteViewsFactory(
 
     override fun getLoadingView(): RemoteViews? = null
 
-    override fun getViewTypeCount(): Int = 1
+    override fun getViewTypeCount(): Int = 2
 
-    override fun getItemId(position: Int): Long = rows.getOrNull(position)?.task?.id ?: position.toLong()
+    override fun getItemId(position: Int): Long {
+        val row = rows.getOrNull(position) ?: return position.toLong()
+        return row.subtask?.let { -it.id } ?: row.task.id
+    }
 
     override fun hasStableIds(): Boolean = true
 }
