@@ -300,7 +300,6 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             isYoutubeApp = isYoutubeApp,
             triggeredAt = now
         )
-        performGlobalAction(GLOBAL_ACTION_HOME)
         ShieldOverlayManager.showShield(this, alert)
     }
 
