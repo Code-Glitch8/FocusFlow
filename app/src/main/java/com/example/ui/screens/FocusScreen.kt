@@ -395,6 +395,9 @@ fun FocusScreen(
             }
         } else {
             items(sessionTasks, key = { it.id }) { task ->
+                val linkedSubtasks = task.studyTaskId
+                    ?.let { sourceTaskId -> state.subtasks.filter { it.taskId == sourceTaskId }.sortedBy { it.sortOrder } }
+                    .orEmpty()
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -427,6 +430,17 @@ fun FocusScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (linkedSubtasks.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                linkedSubtasks.forEach { subtask ->
+                                    Text(
+                                        text = "${if (subtask.done) "✓" else "•"}  ${subtask.title}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         IconButton(onClick = { onDeleteSessionTask(task.id) }) {
                             Icon(Icons.Filled.Close, contentDescription = "Remove task", modifier = Modifier.size(18.dp))
