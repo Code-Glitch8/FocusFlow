@@ -168,7 +168,7 @@ class FocusFlowLogicTest {
     }
 
     @Test
-    fun pwCalendarCreatesTwoConfigurableStrictLectureBlocksInIst() {
+    fun pwCalendarCreatesThreeConfigurableStrictLectureBlocksInIst() {
         val tz = java.util.TimeZone.getTimeZone("Asia/Kolkata")
         val monday = java.util.Calendar.getInstance(tz).apply {
             set(2026, java.util.Calendar.DECEMBER, 21, 0, 0, 0)
@@ -179,14 +179,15 @@ class FocusFlowLogicTest {
             dateMs = monday,
             persistedEvents = emptyList(),
             pwLectureOneDurationMinutes = 90,
-            pwLectureTwoDurationMinutes = 105
+            pwLectureTwoDurationMinutes = 90,
+            pwLectureThreeDurationMinutes = 90
         )
         val lectures = dayEvents.filter { it.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS }
-        assertEquals(2, lectures.size)
+        assertEquals(3, lectures.size)
         assertEquals("PW Class 1 (Protected)", lectures[0].title)
         assertEquals("PW Class 2 (Protected)", lectures[1].title)
-        assertEquals(90, lectures[0].durationMinutes)
-        assertEquals(105, lectures[1].durationMinutes)
+        assertEquals("PW Class 3 (Protected)", lectures[2].title)
+        assertTrue(lectures.all { it.durationMinutes == 90 })
 
         fun istMinuteOfDay(ms: Long): Int {
             val c = java.util.Calendar.getInstance(tz).apply { timeInMillis = ms }
@@ -194,17 +195,20 @@ class FocusFlowLogicTest {
         }
         assertEquals(16 * 60, istMinuteOfDay(lectures[0].startDateTime))
         assertEquals(17 * 60 + 30, istMinuteOfDay(lectures[0].endDateTime))
-        assertEquals(18 * 60 + 15, istMinuteOfDay(lectures[1].startDateTime))
-        assertEquals(20 * 60, istMinuteOfDay(lectures[1].endDateTime))
+        assertEquals(17 * 60 + 45, istMinuteOfDay(lectures[1].startDateTime))
+        assertEquals(19 * 60 + 15, istMinuteOfDay(lectures[1].endDateTime))
+        assertEquals(19 * 60 + 30, istMinuteOfDay(lectures[2].startDateTime))
+        assertEquals(21 * 60, istMinuteOfDay(lectures[2].endDateTime))
 
         val agendaLectures = StudyCalendarEngine.buildUpcomingAgenda(
             nowMs = monday,
             persistedEvents = emptyList(),
             horizonDays = 0,
             pwLectureOneDurationMinutes = 90,
-            pwLectureTwoDurationMinutes = 105
+            pwLectureTwoDurationMinutes = 90,
+            pwLectureThreeDurationMinutes = 90
         ).filter { it.eventType == StudyCalendarEngine.EVENT_TYPE_PW_CLASS }
-        assertEquals(2, agendaLectures.size)
+        assertEquals(3, agendaLectures.size)
     }
 
     @Test
@@ -231,7 +235,7 @@ class FocusFlowLogicTest {
         val studyEvents = StudyCalendarEngine.distributeGoal(goal, emptyList(), emptyList())
         assertEquals(7, studyEvents.size)
 
-        // Check Tuesday Dec 22, 2026: normal weekday -> BOTH School (7am-3pm) and PW (4pm-8:30pm) protected
+        // Check Tuesday Dec 22, 2026: normal weekday -> BOTH School (7am-3pm) and PW (4pm-9pm) protected
         val tuesdayMs = startMs + 1 * 86400000L
         val tuesdayInfo = StudyCalendarEngine.inspectDay(tuesdayMs)
         assertTrue(tuesdayInfo.hasSchoolProtection)
@@ -255,17 +259,17 @@ class FocusFlowLogicTest {
         assertFalse(oct2Info.hasSchoolProtection)
         assertFalse(oct2Info.hasPwProtection)
 
-        // Check Monday Dec 21, 2026: BOTH School (7am-3pm) and PW (4pm-8:30pm) protected
+        // Check Monday Dec 21, 2026: BOTH School (7am-3pm) and PW (4pm-9pm) protected
         val monInfo = StudyCalendarEngine.inspectDay(startMs)
         assertTrue(monInfo.hasSchoolProtection)
         assertTrue(monInfo.hasPwProtection)
 
-        // Check Saturday Dec 26, 2026: NO School, PW only (4pm-8:30pm)
+        // Check Saturday Dec 26, 2026: NO School, PW only (4pm-9pm)
         val satInfo = StudyCalendarEngine.inspectDay(startMs + 5 * 86400000L)
         assertFalse(satInfo.hasSchoolProtection)
         assertTrue(satInfo.hasPwProtection)
 
-        // Study events NEVER overlap School (7a-3p + 1h buffers 6a-4p) or PW (4p-8:30p + 1h pre 3-4p + 45m rest until 9:15 PM)
+        // Study events NEVER overlap School (7a-3p + 1h buffers 6a-4p) or PW (4p-8:30p + 1h pre 3-4p + 45m rest until 9:45 PM)
         studyEvents.forEach { ev ->
             val info = StudyCalendarEngine.inspectDay(ev.startDateTime)
             val evCal = java.util.Calendar.getInstance(tz).apply { timeInMillis = ev.startDateTime }
