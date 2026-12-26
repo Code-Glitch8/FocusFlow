@@ -20,8 +20,6 @@ import com.example.model.YouTubeScreenKind
 
 class FocusShieldAccessibilityService : AccessibilityService() {
 
-    private var lastTriggerMs: Long = 0L
-    private var lastShieldPackage: String? = null
     private var wasMutedForShorts: Boolean = false
     private var foregroundPackage: String? = null
     private var lastUsageTickElapsed: Long = 0L
@@ -284,13 +282,10 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     ) {
         val now = System.currentTimeMillis()
 
-        // Always leave the blocked app immediately. Only throttle shield UI launches:
-        // repeated accessibility events during one transition otherwise cause flicker.
+        // Every attempt to open a blocked app is sent to Home and returns to the
+        // singleTop shield Activity. The old time debounce could leave a gap where
+        // the app reopened without the blocking screen.
         performGlobalAction(GLOBAL_ACTION_HOME)
-        val shouldShowShield = pkg != lastShieldPackage || now - lastTriggerMs >= 1_500L
-        if (!shouldShowShield) return
-        lastTriggerMs = now
-        lastShieldPackage = pkg
 
         val alert = ActiveShieldAlert(
             packageName = pkg,
