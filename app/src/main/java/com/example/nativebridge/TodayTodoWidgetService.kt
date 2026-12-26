@@ -8,6 +8,7 @@ import android.widget.RemoteViewsService
 import com.example.R
 import com.example.data.local.FocusFlowDatabase
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.SubtaskEntity
 import com.example.domain.SessionClock
 import com.example.domain.StudyCalendarEngine
 import com.example.model.TaskStatus
@@ -31,6 +32,7 @@ private class TodayTodoRemoteViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var rows: List<WidgetTodoRow> = emptyList()
+    private var subtasks: List<SubtaskEntity> = emptyList()
 
     override fun onCreate() {
         loadRows()
@@ -42,16 +44,18 @@ private class TodayTodoRemoteViewsFactory(
 
     override fun onDestroy() {
         rows = emptyList()
+        subtasks = emptyList()
     }
 
     private fun loadRows() {
         val todayKey = StudyCalendarEngine.todayDateKey()
-        val (tasks, subtasks) = runCatching {
+        val (tasks, loadedSubtasks) = runCatching {
             runBlocking(Dispatchers.IO) {
                 val dao = FocusFlowDatabase.getInstance(context.applicationContext).dao()
                 dao.getStudyTasksOnce() to dao.getSubtasksOnce()
             }
         }.getOrDefault(emptyList<StudyTaskEntity>() to emptyList())
+        subtasks = loadedSubtasks
 
         val carryover = tasks
             .filter {
