@@ -362,7 +362,7 @@ class StudyCalendarWidgetProvider : AppWidgetProvider() {
                         dayStatus.isUserOffDay -> "Declared Off · Free"
                         dayStatus.isSunday -> "Sunday · Free Day"
                         dayStatus.hasSchoolProtection && dayStatus.hasPwProtection -> "School + PW + Buffers"
-                        dayStatus.hasPwProtection -> "PW 4–8:30p + Buffers"
+                        dayStatus.hasPwProtection -> "PW 4–9p + Buffers"
                         else -> "Free Day"
                     }
                     views.setTextViewText(R.id.cal_selected_status_badge, statusText)
