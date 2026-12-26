@@ -230,31 +230,6 @@ class ShieldBlockActivity : ComponentActivity() {
                                     Text("Close blocked app")
                                 }
 
-                                Spacer(Modifier.height(6.dp))
-                                TextButton(
-                                    onClick = {
-                                        lifecycleScope.launch {
-                                            val repo = FocusFlowRepository(
-                                                FocusFlowDatabase.getInstance(applicationContext).dao(),
-                                                SettingsDataStore(applicationContext)
-                                            )
-                                            if (alert.isYoutubeShorts) {
-                                                repo.updateSettings { it.copy(blockYoutubeShorts = ShortsMode.OFF) }
-                                            } else {
-                                                if (alert.packageName == BlockPolicy.YOUTUBE_PACKAGE) {
-                                                    repo.updateSettings { it.copy(blockYoutubeApp = false, blockYoutubeAppDuringBreaks = false) }
-                                                }
-                                                repo.toggleBlockedApp(alert.packageName, alert.appLabel, AppCategory.CUSTOM, block = false)
-                                            }
-                                            ShieldStateBridge.clearAlert()
-                                            ShieldOverlayManager.dismissOverlay(this@ShieldBlockActivity)
-                                            finish()
-                                        }
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
-                                ) {
-                                    Text(if (alert.isYoutubeShorts) "Allow Shorts for now" else "Allow ${alert.appLabel} for now")
-                                }
                             }
                         }
                     }
