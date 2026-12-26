@@ -114,7 +114,12 @@ private class TodayTodoRemoteViewsFactory(
                 putExtra(TodayTodoWidgetProvider.EXTRA_TASK_ID, item.task.id)
                 putExtra(TodayTodoWidgetProvider.EXTRA_SUBTASK_ID, subtask.id)
             }
+            // Collection templates are most reliable when the interactive child views
+            // receive the fill-in intent directly (some launchers do not forward taps
+            // placed only on the collection item's root container).
             views.setOnClickFillInIntent(R.id.todo_widget_subtask_row, fillInIntent)
+            views.setOnClickFillInIntent(R.id.todo_subtask_checkbox, fillInIntent)
+            views.setOnClickFillInIntent(R.id.todo_subtask_title, fillInIntent)
             return views
         }
 
@@ -160,7 +165,11 @@ private class TodayTodoRemoteViewsFactory(
         val fillInIntent = Intent().apply {
             putExtra(TodayTodoWidgetProvider.EXTRA_TASK_ID, task.id)
         }
+        // Attach the action to visible child controls as well as the row root so
+        // checkbox taps work consistently across different Android launchers.
         views.setOnClickFillInIntent(R.id.todo_widget_row, fillInIntent)
+        views.setOnClickFillInIntent(R.id.todo_item_checkbox, fillInIntent)
+        views.setOnClickFillInIntent(R.id.todo_item_title, fillInIntent)
         return views
     }
 
