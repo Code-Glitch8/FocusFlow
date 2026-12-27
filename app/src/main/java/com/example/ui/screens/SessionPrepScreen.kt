@@ -307,7 +307,7 @@ fun SessionPrepScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Strict Focus Shield", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Requires confirmation for early exit",
+                                text = "Strict Focus cannot end early; use a fixed timer",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -679,6 +679,7 @@ fun SessionPrepScreen(
                             launchMinimized
                         )
                     },
+                    enabled = !(strictMode && mode == FocusMode.OPEN_ENDED),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
@@ -686,7 +687,8 @@ fun SessionPrepScreen(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
-                        text = if (mode == FocusMode.TIMED) "Start ${durationText.toIntOrNull() ?: 25}m Focus Session"
+                        text = if (strictMode && mode == FocusMode.OPEN_ENDED) "Strict Focus requires a timer"
+                        else if (mode == FocusMode.TIMED) "Start ${durationText.toIntOrNull() ?: 25}m Focus Session"
                         else "Start Open-Ended Focus Session",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold

@@ -304,7 +304,9 @@ export function buildPreferencesDoc(settings) {
     tasksForShortBreak: Math.max(1, Math.min(20, Math.round(Number(settings.defaultShortTasks || 1)))),
     shortBreakMinutes: Math.max(1, Math.min(60, Math.round(Number(settings.defaultShortMinutes || 5)))),
     tasksForLongBreak: Math.max(1, Math.min(30, Math.round(Number(settings.defaultLongTasks || 3)))),
-    longBreakMinutes: Math.max(1, Math.min(90, Math.round(Number(settings.defaultLongMinutes || 15))))
+    longBreakMinutes: Math.max(1, Math.min(90, Math.round(Number(settings.defaultLongMinutes || 15)))),
+    shortsDailyLimitEnabled: Boolean(settings.shortsDailyLimitEnabled),
+    shortsDailyLimit: Math.max(1, Math.min(500, Math.round(Number(settings.shortsDailyLimit || 20))))
   };
 }
 
@@ -319,7 +321,9 @@ export async function pullAndroidWorkspace(uid) {
     chapters,
     presets,
     shieldRules,
-    preferences
+    preferences,
+    digitalLimitsConfig,
+    digitalUsage
   ] = await Promise.all([
     listDocuments(`users/${uid}/studyTasks`),
     listDocuments(`users/${uid}/focusSessions`),
@@ -330,9 +334,88 @@ export async function pullAndroidWorkspace(uid) {
     listDocuments(`users/${uid}/chapters`),
     listDocuments(`users/${uid}/presets`),
     listDocuments(`users/${uid}/shieldRules`),
-    getDocument(`users/${uid}/preferences/workspace`)
+    getDocument(`users/${uid}/preferences/workspace`),
+    getDocument(`users/${uid}/digitalLimits/config`),
+    listDocuments(`users/${uid}/digitalLimitsUsage/${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}/devices`)
   ]);
-  return { tasks, sessions, events, goals, widgets, subjects, chapters, presets, shieldRules, preferences };
+  return { tasks, sessions, events, goals, widgets, subjects, chapters, presets, shieldRules, preferences, digitalLimitsConfig, digitalUsage };
+}
+
+/**
+ * Keeps app-group and Shorts counters synchronized even when the side panel is closed.
+ * Uses the same canonical Firestore schema and device ID as Android.
+ */
+export async function syncDigitalLimitsCloud(uid, workspace) {
+  if (!uid) return workspace;
+  workspace.settings ||= {};
+  const timezone = workspace.settings.timezone || "Asia/Kolkata";
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(new Date());
+  const deviceId = workspace.settings.digitalLimitsDeviceId || makeId("chrome-device");
+  workspace.settings.digitalLimitsDeviceId = deviceId;
+
+  const configPath = `users/${uid}/digitalLimits/config`;
+  const devicesPath = `users/${uid}/digitalLimitsUsage/${day}/devices`;
+  const [config, devices] = await Promise.all([
+    getDocument(configPath),
+    listDocuments(devicesPath)
+  ]);
+
+  // Import newer Android/Chrome config and aggregate all other devices first.
+  mergeAndroidSnapshot(workspace, {
+    digitalLimitsConfig: config,
+    digitalUsage: devices
+  });
+
+  const groups = (workspace.settings.appLimitGroups || []).slice(0, 30).map((group, index) => ({
+    id: String(group.id || makeId(`group${index}`)).slice(0, 80),
+    name: String(group.name || `App group ${index + 1}`).slice(0, 60),
+    dailyLimitMinutes: Math.max(1, Math.min(1440, Number(group.dailyLimitMinutes || 60))),
+    packages: Array.isArray(group.packages) ? [...new Set(group.packages.map(String))].slice(0, 100) : [],
+    hosts: Array.isArray(group.hosts) ? [...new Set(group.hosts.map(v => String(v).trim().toLowerCase()).filter(Boolean))].slice(0, 100) : []
+  }));
+  workspace.settings.appLimitGroups = groups;
+
+  const configUpdatedAt = Math.max(
+    Number(workspace.settings.digitalLimitsConfigUpdatedAt || 0),
+    Number(config?.updatedAtMs || 0),
+    config ? 0 : Date.now()
+  );
+  workspace.settings.digitalLimitsConfigUpdatedAt = configUpdatedAt;
+  await patchDocument(configPath, {
+    groupsJson: JSON.stringify(groups.map(group => ({
+      id: group.id,
+      name: group.name,
+      dailyLimitMs: group.dailyLimitMinutes * 60_000,
+      packages: group.packages,
+      hosts: group.hosts
+    }))),
+    chromeGroupsJson: JSON.stringify(groups),
+    shortsEnabled: Boolean(workspace.settings.shortsDailyLimitEnabled),
+    shortsLimit: Math.max(1, Math.min(500, Number(workspace.settings.shortsDailyLimit || 20))),
+    updatedAtMs: configUpdatedAt
+  }, { existsHint: Boolean(config) });
+
+  const dailyUsage = workspace.settings.appLimitUsageByDay?.[day] || {};
+  const shortsCount = day === workspace.settings.shortsCountDay
+    ? Math.max(0, Number(workspace.settings.shortsDailyCount || 0))
+    : 0;
+  const usagePath = `${devicesPath}/${deviceId}`;
+  const ownUsage = devices.find(item => String(item.deviceId || item.documentId || "") === deviceId);
+  await patchDocument(usagePath, {
+    deviceId,
+    day,
+    usageJson: JSON.stringify({
+      shortsCount,
+      ...Object.fromEntries(Object.entries(dailyUsage).map(([id, value]) => [
+        id, Math.max(0, Number(value || 0)) * 60_000
+      ]))
+    }),
+    updatedAtMs: Date.now()
+  }, { existsHint: Boolean(ownUsage) });
+
+  return workspace;
 }
 
 export async function pushAndroidWorkspace(uid, workspace, cloud = {}) {
@@ -497,6 +580,68 @@ export async function pushAndroidWorkspace(uid, workspace, cloud = {}) {
     )
   );
 
+  // Use the same group IDs and millisecond counters as Android so allowances are
+  // genuinely shared across browser + phone devices (rather than parallel totals).
+  const digitalDeviceId = workspace.settings.digitalLimitsDeviceId || makeId("chrome-device");
+  workspace.settings.digitalLimitsDeviceId = digitalDeviceId;
+  const digitalDay = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.settings.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const dailyUsage = workspace.settings.appLimitUsageByDay?.[digitalDay] || {};
+  const shortsCount = digitalDay === workspace.settings.shortsCountDay ? Number(workspace.settings.shortsDailyCount || 0) : 0;
+  const remoteGroups = (() => {
+    try {
+      const raw = cloud.digitalLimitsConfig?.groupsJson || cloud.digitalLimitsConfig?.chromeGroupsJson || "[]";
+      return JSON.parse(raw).slice(0, 30);
+    } catch { return []; }
+  })();
+  const groupsById = new Map(remoteGroups.map(g => {
+    const id = String(g.id || makeId("group")).slice(0, 80);
+    return [id, {
+      id,
+      name: String(g.name || "App group").slice(0, 60),
+      dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes ?? (Number(g.dailyLimitMs || 3 * 60 * 60_000) / 60_000)))),
+      packages: Array.isArray(g.packages) ? g.packages.map(v => String(v)).slice(0, 100) : [],
+      hosts: Array.isArray(g.hosts) ? g.hosts.map(v => String(v).trim().toLowerCase()).filter(Boolean).slice(0, 100) : []
+    }];
+  }));
+  for (const g of (workspace.settings.appLimitGroups || []).slice(0, 30)) {
+    const id = String(g.id || makeId("group")).slice(0, 80);
+    const previous = groupsById.get(id);
+    groupsById.set(id, {
+      id,
+      name: String(g.name || previous?.name || "Website group").slice(0, 60),
+      dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes || previous?.dailyLimitMinutes || 60))),
+      packages: Array.isArray(previous?.packages) ? previous.packages : (Array.isArray(g.packages) ? g.packages : []),
+      hosts: Array.isArray(g.hosts) ? [...new Set(g.hosts.map(h => String(h).trim().toLowerCase()).filter(Boolean))].slice(0, 100) : (previous?.hosts || [])
+    });
+  }
+  const sharedGroups = [...groupsById.values()].slice(0, 30);
+  workspace.settings.appLimitGroups = sharedGroups;
+  const groupsJson = JSON.stringify(sharedGroups.map(g => ({
+    id: g.id,
+    name: g.name,
+    dailyLimitMs: g.dailyLimitMinutes * 60_000,
+    packages: g.packages,
+    hosts: g.hosts
+  })));
+  const chromeGroupsJson = JSON.stringify(sharedGroups);
+  const configUpdatedAt = Math.max(Date.now(), Number(workspace.settings.digitalLimitsConfigUpdatedAt || 0));
+  jobs.push(patchDocument(`users/${uid}/digitalLimits/config`, {
+    groupsJson,
+    chromeGroupsJson,
+    shortsEnabled: Boolean(workspace.settings.shortsDailyLimitEnabled),
+    shortsLimit: Math.max(1, Math.min(500, Number(workspace.settings.shortsDailyLimit || 20))),
+    updatedAtMs: configUpdatedAt
+  }));
+  workspace.settings.digitalLimitsConfigUpdatedAt = configUpdatedAt;
+  jobs.push(patchDocument(`users/${uid}/digitalLimitsUsage/${digitalDay}/devices/${digitalDeviceId}`, {
+    deviceId: digitalDeviceId,
+    day: digitalDay,
+    usageJson: JSON.stringify({
+      shortsCount,
+      ...Object.fromEntries(Object.entries(dailyUsage).map(([id, value]) => [id, Math.max(0, Number(value || 0)) * 60_000]))
+    }),
+    updatedAtMs: Date.now()
+  }));
   await Promise.all(jobs);
 
   // Refresh known synced ID sets for future remote-delete tracking
@@ -520,6 +665,55 @@ export function mergeAndroidSnapshot(workspace, cloud) {
   workspace.syncedCloudIds ||= {};
   workspace.chapterMeta ||= {};
   workspace.chapterConfidence ||= {};
+  if (cloud.digitalLimitsConfig) {
+    const cfg = cloud.digitalLimitsConfig;
+    const remoteUpdatedAt = Number(cfg.updatedAtMs || 0);
+    const localUpdatedAt = Number(workspace.settings.digitalLimitsConfigUpdatedAt || 0);
+    if (remoteUpdatedAt >= localUpdatedAt) {
+      const rawGroups = cfg.groupsJson || cfg.chromeGroupsJson;
+      if (rawGroups) {
+        try {
+          workspace.settings.appLimitGroups = JSON.parse(rawGroups).slice(0, 30).map(g => ({
+            ...g,
+            id: String(g.id || makeId("group")).slice(0, 80),
+            name: String(g.name || "App group").slice(0, 60),
+            dailyLimitMinutes: Math.max(1, Math.min(1440, Number(g.dailyLimitMinutes ?? (Number(g.dailyLimitMs || 3 * 60 * 60_000) / 60_000)))),
+            packages: Array.isArray(g.packages) ? g.packages : [],
+            hosts: Array.isArray(g.hosts) ? g.hosts : []
+          }));
+        } catch { /* ignore malformed remote config */ }
+      }
+      if (cfg.shortsEnabled !== undefined) workspace.settings.shortsDailyLimitEnabled = Boolean(cfg.shortsEnabled);
+      if (cfg.shortsLimit != null) workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(cfg.shortsLimit)));
+      workspace.settings.digitalLimitsConfigUpdatedAt = remoteUpdatedAt;
+    }
+  }
+  if (Array.isArray(cloud.digitalUsage)) {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.settings.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const ownDevice = workspace.settings.digitalLimitsDeviceId || "";
+    const knownGroupIds = new Set((workspace.settings.appLimitGroups || []).map(g => String(g.id)));
+    let otherShorts = 0;
+    const otherGroupUsage = {};
+    for (const doc of cloud.digitalUsage) {
+      if (String(doc.deviceId || "") === ownDevice) continue;
+      try {
+        const usage = JSON.parse(doc.usageJson || "{}");
+        otherShorts += Math.max(0, Number(usage.shortsCount || 0));
+        for (const [key, value] of Object.entries(usage)) {
+          if (knownGroupIds.has(key)) {
+            otherGroupUsage[key] = (otherGroupUsage[key] || 0) + Math.max(0, Number(value || 0)) / 60_000;
+          } else if (key.startsWith("chrome_")) {
+            const id = key.slice(7);
+            if (knownGroupIds.has(id)) otherGroupUsage[id] = (otherGroupUsage[id] || 0) + Math.max(0, Number(value || 0));
+          }
+        }
+      } catch { /* ignore invalid usage records */ }
+    }
+    workspace.settings.cloudOtherShortsCount = otherShorts;
+    workspace.settings.cloudOtherAppLimitUsageByDay ||= {};
+    workspace.settings.cloudOtherAppLimitUsageByDay[today] = otherGroupUsage;
+  }
+
 
   // 1. Subjects (match by localId or built-in name)
   if (Array.isArray(cloud.subjects)) {
@@ -976,6 +1170,8 @@ export function mergeAndroidSnapshot(workspace, cloud) {
     if (p.shortBreakMinutes != null) workspace.settings.defaultShortMinutes = Number(p.shortBreakMinutes);
     if (p.tasksForLongBreak != null) workspace.settings.defaultLongTasks = Number(p.tasksForLongBreak);
     if (p.longBreakMinutes != null) workspace.settings.defaultLongMinutes = Number(p.longBreakMinutes);
+    if (p.shortsDailyLimitEnabled !== undefined) workspace.settings.shortsDailyLimitEnabled = Boolean(p.shortsDailyLimitEnabled);
+    if (p.shortsDailyLimit != null) workspace.settings.shortsDailyLimit = Math.max(1, Math.min(500, Number(p.shortsDailyLimit)));
   }
   return workspace;
 }

@@ -12,6 +12,7 @@ object StudyCalendarEngine {
     const val SCHOOL_START_DEFAULT_MINUTES = 7 * 60 // 7:00 AM
     const val SCHOOL_END_DEFAULT_MINUTES = 15 * 60 // 3:00 PM
     const val PW_CLASS_START_DEFAULT_MINUTES = 16 * 60 // 4:00 PM
+    const val PW_CLASS_SECOND_START_DEFAULT_MINUTES = 18 * 60 + 15 // 6:15 PM
     const val PW_CLASS_END_DEFAULT_MINUTES = 20 * 60 + 30 // 8:30 PM
 
     const val SCHOOL_PRE_BUFFER_MINUTES = 60 // 1h before school (6:00 AM - 7:00 AM)
@@ -553,7 +554,9 @@ object StudyCalendarEngine {
      */
     fun buildDayDisplayEvents(
         dateMs: Long,
-        persistedEvents: List<CalendarEventEntity>
+        persistedEvents: List<CalendarEventEntity>,
+        pwLectureOneDurationMinutes: Int = 120,
+        pwLectureTwoDurationMinutes: Int = 135
     ): List<CalendarEventEntity> {
         val dayStart = startOfDayMillis(dateMs)
         val dayEnd = dayStart + 86400000L
@@ -606,17 +609,31 @@ object StudyCalendarEngine {
             )
         }
 
-        // Protected PW Live Class block (4:00 PM - 8:30 PM) + 1h pre-buffer & 45m rest buffer when active
+        // Two individually actionable PW lecture blocks; the broader protection
+        // remains 3:00 PM–9:15 PM so the pre-class and post-class buffers stay enforced.
         if (status.hasPwProtection) {
             result.add(
                 CalendarEventEntity(
                     id = -(dateSeed * 10L + 4L),
-                    title = "PW Live Class (Protected)",
-                    description = "4:00 PM – 8:30 PM · 1h pre-buffer (3–4 PM)",
+                    title = "PW Class 1 (Protected)",
+                    description = "Lecture 1 · 4:00 PM–6:00 PM. Complete Lecture starts a strict session and opens the PW app. Configured shielded apps remain blocked.",
                     eventType = EVENT_TYPE_PW_CLASS,
                     startDateTime = dayStart + PW_CLASS_START_DEFAULT_MINUTES * 60000L,
-                    endDateTime = dayStart + PW_CLASS_END_DEFAULT_MINUTES * 60000L,
-                    durationMinutes = PW_CLASS_END_DEFAULT_MINUTES - PW_CLASS_START_DEFAULT_MINUTES,
+                    endDateTime = dayStart + (PW_CLASS_START_DEFAULT_MINUTES + pwLectureOneDurationMinutes.coerceIn(30, 135)) * 60000L,
+                    durationMinutes = pwLectureOneDurationMinutes.coerceIn(30, 135),
+                    isRecurring = true,
+                    priority = 10
+                )
+            )
+            result.add(
+                CalendarEventEntity(
+                    id = -(dateSeed * 10L + 6L),
+                    title = "PW Class 2 (Protected)",
+                    description = "Lecture 2 · 6:15 PM–8:30 PM. Complete Lecture starts a strict session and opens the PW app. Configured shielded apps remain blocked.",
+                    eventType = EVENT_TYPE_PW_CLASS,
+                    startDateTime = dayStart + PW_CLASS_SECOND_START_DEFAULT_MINUTES * 60000L,
+                    durationMinutes = pwLectureTwoDurationMinutes.coerceIn(30, 135),
+                    endDateTime = dayStart + (PW_CLASS_SECOND_START_DEFAULT_MINUTES + pwLectureTwoDurationMinutes.coerceIn(30, 135)) * 60000L,
                     isRecurring = true,
                     priority = 10
                 )
@@ -696,7 +713,9 @@ object StudyCalendarEngine {
     fun buildUpcomingAgenda(
         nowMs: Long,
         persistedEvents: List<CalendarEventEntity>,
-        horizonDays: Int = 35
+        horizonDays: Int = 35,
+        pwLectureOneDurationMinutes: Int = 120,
+        pwLectureTwoDurationMinutes: Int = 135
     ): List<CalendarEventEntity> {
         val todayStart = startOfDayMillis(nowMs)
         val upcomingStudyAndOff = persistedEvents.filter {
@@ -722,7 +741,18 @@ object StudyCalendarEngine {
                 )
             }
         }
-        return (upcomingStudyAndOff + holidayEvents).sortedBy { it.startDateTime }
+        val protectedClassEvents = (0..horizonDays).flatMap { offset ->
+            val dayStart = todayStart + offset * 86400000L
+            buildDayDisplayEvents(
+                dayStart,
+                persistedEvents,
+                pwLectureOneDurationMinutes,
+                pwLectureTwoDurationMinutes
+            ).filter { it.id < 0L && it.eventType in setOf(EVENT_TYPE_SCHOOL_CLASS, EVENT_TYPE_PW_CLASS, EVENT_TYPE_BUFFER) }
+        }
+        return (upcomingStudyAndOff + holidayEvents + protectedClassEvents)
+            .distinctBy { "${it.id}|${it.startDateTime}|${it.eventType}" }
+            .sortedBy { it.startDateTime }
     }
 
     /**

@@ -31,13 +31,17 @@ test('Indian holiday catalogue includes fixed and year-specific holidays', () =>
   assert.equal(indianHoliday('2026-12-06'), null);
 });
 
-test('school and PW timetable is generated in IST', () => {
+test('school and both PW lecture blocks are generated in IST', () => {
   const monday = suggestedSchoolPwEvents('2026-12-07');
-  assert.equal(monday.length, 2);
+  assert.equal(monday.length, 3);
   assert.equal(istTime(monday[0].startDateTime), '07:00');
   assert.equal(istTime(monday[0].endDateTime), '15:00');
+  assert.equal(monday[1].title, 'PW Class 1');
   assert.equal(istTime(monday[1].startDateTime), '16:00');
-  assert.equal(istTime(monday[1].endDateTime), '20:30');
+  assert.equal(istTime(monday[1].endDateTime), '18:00');
+  assert.equal(monday[2].title, 'PW Class 2');
+  assert.equal(istTime(monday[2].startDateTime), '18:15');
+  assert.equal(istTime(monday[2].endDateTime), '20:30');
   assert.deepEqual(suggestedSchoolPwEvents('2026-12-06'), []);
 });
 
@@ -161,6 +165,68 @@ test('Firestore payload builders obey firestore.rules update & field constraints
   const prefs = buildPreferencesDoc(ws.settings);
   assert.equal(prefs.earnedBreaksEnabled, true);
   assert.equal(prefs.shortBreakMinutes, 5);
+});
+
+test('shared Android digital limits merge canonical groups and millisecond device counters', () => {
+  const ws = structuredClone(DEFAULT_WORKSPACE);
+  ws.settings.digitalLimitsDeviceId = 'chrome-device-1';
+  mergeAndroidSnapshot(ws, {
+    digitalLimitsConfig: {
+      groupsJson: JSON.stringify([{
+        id: 'entertainment',
+        name: 'Entertainment',
+        dailyLimitMs: 3 * 60 * 60_000,
+        packages: ['com.google.android.youtube'],
+        hosts: ['youtube.com', 'instagram.com']
+      }]),
+      shortsEnabled: true,
+      shortsLimit: 30,
+      updatedAtMs: 2000
+    },
+    digitalUsage: [
+      {
+        deviceId: 'android-device-1',
+        usageJson: JSON.stringify({ entertainment: 90 * 60_000, shortsCount: 7 })
+      },
+      {
+        deviceId: 'chrome-device-1',
+        usageJson: JSON.stringify({ entertainment: 25 * 60_000, shortsCount: 2 })
+      }
+    ]
+  });
+
+  assert.equal(ws.settings.appLimitGroups.length, 1);
+  assert.equal(ws.settings.appLimitGroups[0].dailyLimitMinutes, 180);
+  assert.deepEqual(ws.settings.appLimitGroups[0].packages, ['com.google.android.youtube']);
+  assert.deepEqual(ws.settings.appLimitGroups[0].hosts, ['youtube.com', 'instagram.com']);
+  assert.equal(ws.settings.shortsDailyLimitEnabled, true);
+  assert.equal(ws.settings.shortsDailyLimit, 30);
+  assert.equal(ws.settings.cloudOtherAppLimitUsageByDay[todayKey('Asia/Kolkata')].entertainment, 90);
+  assert.equal(ws.settings.cloudOtherShortsCount, 7);
+  assert.equal(ws.settings.digitalLimitsConfigUpdatedAt, 2000);
+});
+
+test('newer local digital limit configuration is not overwritten by older cloud data', () => {
+  const ws = structuredClone(DEFAULT_WORKSPACE);
+  ws.settings.digitalLimitsConfigUpdatedAt = 5000;
+  ws.settings.appLimitGroups = [{
+    id: 'local',
+    name: 'Local group',
+    dailyLimitMinutes: 45,
+    packages: [],
+    hosts: ['example.com']
+  }];
+  mergeAndroidSnapshot(ws, {
+    digitalLimitsConfig: {
+      groupsJson: JSON.stringify([{ id: 'remote', name: 'Remote group', dailyLimitMs: 60 * 60_000, packages: [], hosts: [] }]),
+      shortsEnabled: false,
+      shortsLimit: 20,
+      updatedAtMs: 4000
+    },
+    digitalUsage: []
+  });
+  assert.equal(ws.settings.appLimitGroups[0].id, 'local');
+  assert.equal(ws.settings.digitalLimitsConfigUpdatedAt, 5000);
 });
 
 test('mergeAndroidSnapshot syncs widgets, subjects, chapters, tasks, presets, shield rules & deletes', () => {

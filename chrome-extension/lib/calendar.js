@@ -74,15 +74,26 @@ export function suggestedSchoolPwEvents(key, existingEvents = []) {
     });
   }
   if (weekday >= 1 && weekday <= 6) {
-    result.push({
-      id: `pw_${key}`,
-      title: "PW Live Class",
-      eventType: "PW_CLASS",
-      startDateTime: dateAtTime(key, 16, 0).getTime(),
-      endDateTime: dateAtTime(key, 20, 30).getTime(),
-      durationMinutes: 270,
-      generated: true
-    });
+    result.push(
+      {
+        id: `pw_1_${key}`,
+        title: "PW Class 1",
+        eventType: "PW_CLASS",
+        startDateTime: dateAtTime(key, 16, 0).getTime(),
+        endDateTime: dateAtTime(key, 18, 0).getTime(),
+        durationMinutes: 120,
+        generated: true
+      },
+      {
+        id: `pw_2_${key}`,
+        title: "PW Class 2",
+        eventType: "PW_CLASS",
+        startDateTime: dateAtTime(key, 18, 15).getTime(),
+        endDateTime: dateAtTime(key, 20, 30).getTime(),
+        durationMinutes: 135,
+        generated: true
+      }
+    );
   }
   return result;
 }

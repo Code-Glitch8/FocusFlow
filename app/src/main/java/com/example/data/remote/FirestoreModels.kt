@@ -190,6 +190,8 @@ data class CloudPreferences(
     val shortBreakMinutes: Long = 5L,
     val tasksForLongBreak: Long = 3L,
     val longBreakMinutes: Long = 15L,
+    val pwLectureOneDurationMinutes: Long = 120L,
+    val pwLectureTwoDurationMinutes: Long = 135L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

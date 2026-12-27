@@ -1226,6 +1226,8 @@ class FocusFlowRepository(
         put("blockAllExceptAllowed", s.blockAllExceptAllowed)
         put("assistantBubbleEnabled", s.assistantBubbleEnabled)
         put("strictDefault", s.strictDefault)
+        put("pwLectureOneDurationMinutes", s.pwLectureOneDurationMinutes)
+        put("pwLectureTwoDurationMinutes", s.pwLectureTwoDurationMinutes)
         put("voiceOfflineOnly", s.voiceOfflineOnly)
         put("autoSummaryEnabled", s.autoSummaryEnabled)
         put("autoLaunchSnapGpt", s.autoLaunchSnapGpt)
@@ -1243,6 +1245,8 @@ class FocusFlowRepository(
                 blockAllExceptAllowed = o.optBoolean("blockAllExceptAllowed", current.blockAllExceptAllowed),
                 assistantBubbleEnabled = o.optBoolean("assistantBubbleEnabled", current.assistantBubbleEnabled),
                 strictDefault = o.optBoolean("strictDefault", current.strictDefault),
+                pwLectureOneDurationMinutes = o.optInt("pwLectureOneDurationMinutes", current.pwLectureOneDurationMinutes).coerceIn(30, 135),
+                pwLectureTwoDurationMinutes = o.optInt("pwLectureTwoDurationMinutes", current.pwLectureTwoDurationMinutes).coerceIn(30, 135),
                 voiceOfflineOnly = o.optBoolean("voiceOfflineOnly", current.voiceOfflineOnly),
                 autoSummaryEnabled = o.optBoolean("autoSummaryEnabled", current.autoSummaryEnabled),
                 autoLaunchSnapGpt = o.optBoolean("autoLaunchSnapGpt", current.autoLaunchSnapGpt),

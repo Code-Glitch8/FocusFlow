@@ -40,6 +40,8 @@ class SettingsDataStore(private val context: Context) {
         val CHAPTER_CONFIDENCE_JSON = stringPreferencesKey("chapter_confidence_json")
         val WIDGET_PRESET_TASKS_JSON = stringPreferencesKey("widget_preset_tasks_json")
         val ANDROID_WIDGET_BINDINGS_JSON = stringPreferencesKey("android_widget_bindings_json")
+        val PW_LECTURE_ONE_DURATION = intPreferencesKey("pw_lecture_one_duration_minutes")
+        val PW_LECTURE_TWO_DURATION = intPreferencesKey("pw_lecture_two_duration_minutes")
         val SEED_VERSION = intPreferencesKey("seed_version")
         val AI_PROVIDERS_JSON = stringPreferencesKey("ai_providers_json")
     }
@@ -62,6 +64,8 @@ class SettingsDataStore(private val context: Context) {
             chapterConfidence = parseConfidenceJson(prefs[Keys.CHAPTER_CONFIDENCE_JSON]),
             widgetPresetTasks = parseWidgetTasksJson(prefs[Keys.WIDGET_PRESET_TASKS_JSON]),
             androidWidgetBindings = parseWidgetBindingsJson(prefs[Keys.ANDROID_WIDGET_BINDINGS_JSON]),
+            pwLectureOneDurationMinutes = (prefs[Keys.PW_LECTURE_ONE_DURATION] ?: 120).coerceIn(30, 135),
+            pwLectureTwoDurationMinutes = (prefs[Keys.PW_LECTURE_TWO_DURATION] ?: 135).coerceIn(30, 135),
             seedVersion = prefs[Keys.SEED_VERSION] ?: 0
         )
     }
@@ -93,6 +97,8 @@ class SettingsDataStore(private val context: Context) {
                 chapterConfidence = parseConfidenceJson(prefs[Keys.CHAPTER_CONFIDENCE_JSON]),
                 widgetPresetTasks = parseWidgetTasksJson(prefs[Keys.WIDGET_PRESET_TASKS_JSON]),
                 androidWidgetBindings = parseWidgetBindingsJson(prefs[Keys.ANDROID_WIDGET_BINDINGS_JSON]),
+                pwLectureOneDurationMinutes = (prefs[Keys.PW_LECTURE_ONE_DURATION] ?: 120).coerceIn(30, 135),
+                pwLectureTwoDurationMinutes = (prefs[Keys.PW_LECTURE_TWO_DURATION] ?: 135).coerceIn(30, 135),
                 seedVersion = prefs[Keys.SEED_VERSION] ?: 0
             )
             val next = transform(current)
@@ -120,6 +126,8 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.ANDROID_WIDGET_BINDINGS_JSON] = JSONObject().apply {
                 next.androidWidgetBindings.forEach { (k, v) -> put(k.toString(), v) }
             }.toString()
+            prefs[Keys.PW_LECTURE_ONE_DURATION] = next.pwLectureOneDurationMinutes.coerceIn(30, 135)
+            prefs[Keys.PW_LECTURE_TWO_DURATION] = next.pwLectureTwoDurationMinutes.coerceIn(30, 135)
             prefs[Keys.SEED_VERSION] = next.seedVersion
         }
     }

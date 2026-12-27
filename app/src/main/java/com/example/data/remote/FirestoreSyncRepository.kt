@@ -1016,6 +1016,8 @@ class FirestoreSyncRepository(
                 "shortBreakMinutes" to breakConfig.shortBreakMinutes.toLong().coerceIn(1L, 60L),
                 "tasksForLongBreak" to breakConfig.tasksForLongBreak.toLong().coerceIn(1L, 30L),
                 "longBreakMinutes" to breakConfig.longBreakMinutes.toLong().coerceIn(1L, 90L),
+                "pwLectureOneDurationMinutes" to settings.pwLectureOneDurationMinutes.toLong().coerceIn(30L, 135L),
+                "pwLectureTwoDurationMinutes" to settings.pwLectureTwoDurationMinutes.toLong().coerceIn(30L, 135L),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val existing = docRef.get().await()
